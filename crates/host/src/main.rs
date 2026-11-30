@@ -1,8 +1,9 @@
-//! The Neovim plugin's backend: projects (folders on this computer, or Docker containers through
-//! the helper), SQL connections and theme repos, over stdin/stdout with one JSON message per line.
+//! The Neovim plugin's backend: projects (folders on this computer, or Docker and OpenShift
+//! containers through the helper), SQL connections and theme repos, over stdin/stdout with one JSON message per line.
 
 use mono_core::Service;
-use mono_host::{docker, sql, theme_repos};
+use mono_host::docker::{self, Place};
+use mono_host::{openshift, sql, theme_repos};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -16,14 +17,14 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 
 enum Conn {
     Local(Arc<Service>),
-    Docker(Arc<docker::Agent>),
+    Container(Arc<docker::Agent>),
 }
 
 impl Conn {
     fn close(&self) {
         match self {
             Conn::Local(s) => s.close(),
-            Conn::Docker(a) => a.close(),
+            Conn::Container(a) => a.close(),
         }
     }
 }
@@ -55,8 +56,8 @@ fn args<T: DeserializeOwned>(params: Value) -> Result<T, String> {
     serde_json::from_value(params).map_err(|e| format!("bad parameters: {e}"))
 }
 
-fn docker_of(path: Option<String>) -> String {
-    path.filter(|p| !p.trim().is_empty()).unwrap_or_else(|| "docker".into())
+fn program(path: Option<String>, default: &str) -> String {
+    path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| default.into())
 }
 
 /// Where the Linux helpers are: given by the plugin, or next to this program, or in the repo it was built in.
@@ -83,6 +84,10 @@ struct ConnectArgs {
     container: Option<String>,
     docker: Option<String>,
     agents: Option<String>,
+    namespace: Option<String>,
+    pod: Option<String>,
+    workload: Option<String>,
+    oc: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -101,6 +106,12 @@ struct CallArgs {
 #[derive(Deserialize)]
 struct DockerArgs {
     docker: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PodsArgs {
+    oc: Option<String>,
+    namespace: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -139,21 +150,31 @@ impl Host {
         let on_event = move |name: &str, params: Value| event("agent", json!({ "conn": id, "event": name, "params": params }));
         let made = match a.kind.as_str() {
             "local" => Ok(Conn::Local(Arc::new(Service::new(Arc::new(on_event))))),
-            "docker" => {
+            "docker" | "openshift" => {
                 let container = a.container.clone().filter(|c| !c.is_empty()).ok_or("pick a container")?;
+                let place = if a.kind == "docker" {
+                    Place::Docker { docker: program(a.docker, "docker"), container }
+                } else {
+                    let oc = program(a.oc, "oc");
+                    let namespace = a.namespace.clone().filter(|n| !n.is_empty()).ok_or("pick a project")?;
+                    let pod = a.pod.clone().filter(|p| !p.is_empty()).ok_or("pick a pod")?;
+                    event("status", json!({ "conn": a.conn, "status": "Finding the pod…" }));
+                    let pod = openshift::find(&oc, &namespace, &pod, &container, a.workload.as_deref()).await?;
+                    Place::OpenShift { oc, namespace, pod, container }
+                };
                 let id = a.conn.clone();
                 let status = move |s: &str| event("status", json!({ "conn": id, "status": s }));
                 let (host, id) = (self.clone(), a.conn.clone());
                 let on_close = move |why: String| {
                     let mut conns = host.conns.lock().unwrap();
-                    if let Some(Conn::Docker(_)) = conns.get(&id).map(|c| c.as_ref()) {
+                    if let Some(Conn::Container(_)) = conns.get(&id).map(|c| c.as_ref()) {
                         conns.remove(&id);
                         event("closed", json!({ "conn": id, "error": why }));
                     }
                 };
-                docker::Agent::start(&docker_of(a.docker), &container, agents_dir(a.agents), Box::new(status), Box::new(on_event), Box::new(on_close))
+                docker::Agent::start(place, agents_dir(a.agents), Box::new(status), Box::new(on_event), Box::new(on_close))
                     .await
-                    .map(|a| Conn::Docker(Arc::new(a)))
+                    .map(|a| Conn::Container(Arc::new(a)))
             }
             _ => Err("unknown kind of project".into()),
         };
@@ -170,8 +191,15 @@ impl Host {
             made.close();
             return Err("disconnected".into());
         }
+        let reply = match &made {
+            Conn::Container(agent) => match &agent.place {
+                Place::OpenShift { pod, .. } => json!({ "pod": pod }),
+                Place::Docker { .. } => json!({}),
+            },
+            Conn::Local(_) => json!({}),
+        };
         self.conns.lock().unwrap().insert(a.conn, Arc::new(made));
-        Ok(json!({}))
+        Ok(reply)
     }
 
     async fn call(&self, a: CallArgs) -> Result<Value, String> {
@@ -180,7 +208,7 @@ impl Host {
                 let s = s.clone();
                 tokio::task::spawn_blocking(move || s.call(&a.method, a.params)).await.map_err(|e| e.to_string())?
             }
-            Conn::Docker(agent) => agent.call(&a.method, a.params).await,
+            Conn::Container(agent) => agent.call(&a.method, a.params).await,
         }
     }
 
@@ -209,7 +237,11 @@ impl Host {
             })),
             "docker.containers" => {
                 let a: DockerArgs = args(params)?;
-                json(docker::containers(&docker_of(a.docker)).await)
+                json(docker::containers(&program(a.docker, "docker")).await)
+            }
+            "openshift.pods" => {
+                let a: PodsArgs = args(params)?;
+                json(openshift::pods(&program(a.oc, "oc"), a.namespace.as_deref()).await)
             }
             "connect" => self.connect(args(params)?).await,
             "disconnect" => {

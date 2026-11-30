@@ -29,8 +29,7 @@ function listen() {
 }
 
 export function sameTarget(a: S.Target, b: S.Target) {
-  if (a.kind === 'local' || b.kind === 'local') return a.kind === b.kind && a.folder === b.folder
-  return a.container === b.container && a.folder === b.folder
+  return S.targetPlace(a) === S.targetPlace(b) && a.folder === b.folder
 }
 
 function remember(target: S.Target) {
@@ -42,11 +41,16 @@ export function forget(target: S.Target) {
   updateSettings({ recents: S.get().settings.recents.filter((r) => !sameTarget(r, target)) })
 }
 
+/** An OpenShift pod is replaced (and renamed) on every rollout, so the app may connect to a newer one of the same workload. */
+function withPod(target: S.Target, reply: { pod?: string } | null): S.Target {
+  return target.kind === 'openshift' && reply?.pod && reply.pod !== target.pod ? { ...target, pod: reply.pod } : target
+}
+
 export async function connect(target: S.Target, id = S.get().project) {
   listen()
   S.setProject(id, { conn: { state: 'connecting', status: 'Connecting…', target } })
   try {
-    await invoke('connect', { target, conn: id })
+    target = withPod(target, await invoke<{ pod?: string }>('connect', { target, conn: id }))
     const hello = await agentFor(id).hello(target.folder || undefined)
     if (!S.project(id)) {
       invoke('disconnect', { conn: id }).catch(() => {})
@@ -76,10 +80,10 @@ export async function reconnect(id = S.get().project) {
   if (c?.state !== 'lost' || c.reconnecting) return
   S.setProject(id, { conn: { ...c, reconnecting: true } })
   try {
-    await invoke('connect', { target: c.target, conn: id })
+    const target = withPod(c.target, await invoke<{ pod?: string }>('connect', { target: c.target, conn: id }))
     const hello = await agentFor(id).hello(c.hello.root)
     attempts.delete(id)
-    S.setProject(id, (p) => ({ conn: { state: 'connected', hello, target: c.target }, session: p.session + 1 }))
+    S.setProject(id, (p) => ({ conn: { state: 'connected', hello, target }, session: p.session + 1 }))
   } catch (err) {
     const now = S.project(id)?.conn
     if (now?.state === 'lost') S.setProject(id, { conn: { ...now, reconnecting: false, error: errorText(err) } })

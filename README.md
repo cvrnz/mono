@@ -1,7 +1,7 @@
 # Mono
 
-Mono is a desktop editor for folders on your computer and inside the Docker containers
-running on it. It's built with Tauri: a Rust backend and a React page (Monaco with Vim
+Mono is a desktop editor for folders on your computer, inside the Docker containers
+running on it, and inside OpenShift pods. It's built with Tauri: a Rust backend and a React page (Monaco with Vim
 keybindings, xterm.js terminals) in the system's web view. It has an explorer, source control,
 fuzzy file and text search, terminals, a command palette, themes, and SQL tabs for querying
 databases.
@@ -16,6 +16,14 @@ databases.
   (`/tmp/mono-agent-*`) and runs it with `docker exec`; it reads and writes files, searches,
   runs shells and git there. It works with Docker Desktop, OrbStack and Colima, on amd64 and
   arm64 containers. Terminals need a shell in the container and source control needs `git`.
+- **An OpenShift pod**: log in with `oc login` first. Mono lists the running containers of the
+  pods in the current project (`oc project`); type another project and press **Show pods** to
+  list that one's. Pick one, optionally a folder, and press **Connect**. The helper is the same,
+  piped in and run with `oc exec` (so the container needs `sh`; it goes in `/tmp`, which has to
+  be writable). Recents remember the pod's Deployment, DeploymentConfig or StatefulSet, so they
+  still open after a rollout replaces the pod. Downloading from the Explorer and dropping files
+  in use `oc cp`, which needs `tar` in the container. `kubectl` works in place of `oc` (set
+  **Path to oc**, or the `OcPath` command).
 
 Recent folders and containers are listed at the top.
 
@@ -113,7 +121,7 @@ how solid the background stays). On Linux the compositor does the blurring, if i
   folders and `node_modules`) and listed as a tree; `GitDepth 6` looks deeper.
 - **Welcome**: Tab shows another piece of art; `i`, `a` or `o` starts a new file.
 
-Settings (theme, Vim on/off, line numbers, font, centered width, the path to `docker`, recent
+Settings (theme, Vim on/off, line numbers, font, centered width, the paths to `docker` and `oc`, recent
 connections) are saved in `settings.json` in the app's config folder
 (`~/Library/Application Support/dev.mono.app` on macOS, `~/.config/dev.mono.app` on Linux).
 
@@ -161,7 +169,7 @@ pnpm app      # run in development
 pnpm bundle   # build Mono.app and a .dmg into target/release/bundle
 ```
 
-The app finds `docker`, `git` and your shell's tools through your login shell's PATH, so it
+The app finds `docker`, `oc`, `git` and your shell's tools through your login shell's PATH, so it
 works when opened from Finder or the Dock.
 
 On macOS the bundle is ad-hoc signed as `dev.mono.app`. A copy downloaded from elsewhere still
@@ -184,7 +192,8 @@ cargo test --workspace
 ```
 
 Some tests need running services and are skipped without them:
-`MONO_TEST_CONTAINER=<a running container>` tests the Docker connection, and
+`MONO_TEST_CONTAINER=<a running container>` tests the Docker connection, `MONO_FAKE_OC_CONTAINER=<one> scripts/fake-oc.sh` stands in
+for `oc` (one pod that's really a Docker container) to try OpenShift without a cluster, and
 `MONO_TEST_PG_PORT` / `MONO_TEST_MYSQL_PORT` test Postgres (user `postgres`) and MySQL
 (user `root`, database `t`) with the password `pw`.
 
@@ -195,7 +204,8 @@ Some tests need running services and are skipped without them:
   Explorer, SQL); `lib/` the rest: calls to the backend (`bridge.ts`, `agent.ts`), app
   state, actions, commands, shortcuts, Vim, themes, the saved session and the window.
 - `src-tauri/` — the app: Tauri commands and the menu and quit handling (`src/main.rs`).
-- `crates/host` — Docker containers and the helper's connection (`src/docker.rs`), the SQL tabs'
+- `crates/host` — Docker containers and the helper's connection (`src/docker.rs`), OpenShift
+  pods (`src/openshift.rs`), the SQL tabs'
   databases (`src/sql`: tokio-postgres, mysql_async, tiberius and rusqlite) and theme repos, used
   by the app and by `mono-host`, the backend of Mono in the terminal (`src/main.rs`). That
   version is a Neovim plugin in its own repo, [cvrnz/mono-nvim](https://github.com/cvrnz/mono-nvim).

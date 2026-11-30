@@ -2,7 +2,11 @@ import { createContext, useContext, useSyncExternalStore } from 'react'
 import type { Change, Hello } from './agent'
 import { defaultFont, defaultUiFont } from './fonts'
 
-export type Target = { kind: 'local'; folder: string } | { kind: 'docker'; container: string; folder: string }
+export type Target =
+  | { kind: 'local'; folder: string }
+  | { kind: 'docker'; container: string; folder: string }
+  /** A container of an OpenShift pod. `workload` (its Deployment, DeploymentConfig or StatefulSet) finds the pod again after a rollout renames it. */
+  | { kind: 'openshift'; namespace: string; pod: string; container: string; workload?: string; folder: string }
 
 export function localTarget(folder: string): Target {
   return { kind: 'local', folder }
@@ -10,6 +14,17 @@ export function localTarget(folder: string): Target {
 
 export function dockerTarget(container: string, folder: string): Target {
   return { kind: 'docker', container, folder }
+}
+
+export function openshiftTarget(namespace: string, pod: string, container: string, workload: string | undefined, folder: string): Target {
+  return { kind: 'openshift', namespace, pod, container, ...(workload ? { workload } : {}), folder }
+}
+
+/** Where a target's files live, without the folder: `local`, `docker:<container>`, or `openshift:<project>/<workload or pod>/<container>`. */
+export function targetPlace(t: Target): string {
+  if (t.kind === 'docker') return `docker:${t.container}`
+  if (t.kind === 'openshift') return `openshift:${t.namespace}/${t.workload ?? t.pod}/${t.container}`
+  return 'local'
 }
 
 export type Settings = {
@@ -30,6 +45,8 @@ export type Settings = {
   /** How solid the window's background is in glass mode, 0 to 1 (0.8 if unset). */
   glassOpacity?: number
   dockerPath?: string
+  /** Where the `oc` command is (or `kubectl`), for OpenShift pods. */
+  ocPath?: string
   recents: Target[]
   sqlConnections?: SqlConnection[]
   sideWidths?: { sidebar?: number }
@@ -47,7 +64,7 @@ export type Settings = {
   /** Shortcuts changed from their defaults, by command name ('' for none). */
   keys?: Record<string, string>
   session?: SavedSession
-  /** Folders git may run in (see trust.ts), as `local:/path` or `docker:container:/path`. */
+  /** Folders git may run in (see trust.ts), as `local:/path`, `docker:container:/path` or `openshift:project/workload/container:/path`. */
   trustedFolders?: string[]
 }
 

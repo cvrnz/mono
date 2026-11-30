@@ -3,7 +3,8 @@
 mod shell;
 
 use mono_core::Service;
-use mono_host::{docker, sql, theme_repos};
+use mono_host::docker::{self, Place};
+use mono_host::{openshift, sql, theme_repos};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -17,14 +18,14 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
 enum Conn {
     Local(Arc<Service>),
-    Docker(Arc<docker::Agent>),
+    Container(Arc<docker::Agent>),
 }
 
 impl Conn {
     fn close(&self) {
         match self {
             Conn::Local(s) => s.close(),
-            Conn::Docker(a) => a.close(),
+            Conn::Container(a) => a.close(),
         }
     }
 }
@@ -43,6 +44,9 @@ struct App {
 struct Target {
     kind: String,
     container: Option<String>,
+    namespace: Option<String>,
+    pod: Option<String>,
+    workload: Option<String>,
 }
 
 fn config_dir(app: &AppHandle) -> PathBuf {
@@ -66,11 +70,19 @@ fn read_settings(app: &AppHandle) -> String {
     std::fs::read_to_string(settings_path(app)).ok().filter(|s| serde_json::from_str::<Value>(s).is_ok()).unwrap_or_else(|| "{}".into())
 }
 
-fn docker_path(app: &AppHandle) -> String {
+fn program_path(app: &AppHandle, setting: &str, default: &str) -> String {
     serde_json::from_str::<Value>(&read_settings(app))
         .ok()
-        .and_then(|v| v["dockerPath"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from))
-        .unwrap_or_else(|| "docker".into())
+        .and_then(|v| v[setting].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from))
+        .unwrap_or_else(|| default.into())
+}
+
+fn docker_path(app: &AppHandle) -> String {
+    program_path(app, "dockerPath", "docker")
+}
+
+fn oc_path(app: &AppHandle) -> String {
+    program_path(app, "ocPath", "oc")
 }
 
 fn agents_dir(app: &AppHandle) -> PathBuf {
@@ -229,8 +241,16 @@ async fn docker_containers(app: AppHandle) -> Result<Vec<docker::Container>, Str
     docker::containers(&docker_path(&app)).await
 }
 
+/// The running containers of an OpenShift project's pods (the current project if none is given).
 #[tauri::command]
-async fn connect(app: AppHandle, state: State<'_, App>, target: Target, conn: String) -> Result<(), String> {
+async fn openshift_pods(app: AppHandle, namespace: Option<String>) -> Result<openshift::Pods, String> {
+    openshift::pods(&oc_path(&app), namespace.as_deref()).await
+}
+
+/// Connects a project; for OpenShift, answers with the pod it connected to, which can be a newer one
+/// of the same workload than the one asked for.
+#[tauri::command]
+async fn connect(app: AppHandle, state: State<'_, App>, target: Target, conn: String) -> Result<Value, String> {
     disconnect_conn(&state, &conn);
     let token = state.next.fetch_add(1, Ordering::Relaxed);
     state.starting.lock().unwrap().insert(conn.clone(), token);
@@ -244,8 +264,18 @@ async fn connect(app: AppHandle, state: State<'_, App>, target: Target, conn: St
             let _ = app.emit("agent:status", json!({ "conn": conn, "status": "Opening…" }));
             Ok(Conn::Local(Arc::new(Service::new(Arc::new(on_event)))))
         }
-        "docker" => {
+        "docker" | "openshift" => {
             let container = target.container.clone().filter(|c| !c.is_empty()).ok_or("pick a container")?;
+            let place = if target.kind == "docker" {
+                Place::Docker { docker: docker_path(&app), container }
+            } else {
+                let oc = oc_path(&app);
+                let namespace = target.namespace.clone().filter(|n| !n.is_empty()).ok_or("pick a project")?;
+                let pod = target.pod.clone().filter(|p| !p.is_empty()).ok_or("pick a pod")?;
+                let _ = app.emit("agent:status", json!({ "conn": conn, "status": "Finding the pod…" }));
+                let pod = openshift::find(&oc, &namespace, &pod, &container, target.workload.as_deref()).await?;
+                Place::OpenShift { oc, namespace, pod, container }
+            };
             let (a, id) = (app.clone(), conn.clone());
             let status = move |s: &str| {
                 let _ = a.emit("agent:status", json!({ "conn": id, "status": s }));
@@ -254,14 +284,14 @@ async fn connect(app: AppHandle, state: State<'_, App>, target: Target, conn: St
             let on_close = move |why: String| {
                 let state = a.state::<App>();
                 let mut conns = state.conns.lock().unwrap();
-                if let Some(Conn::Docker(_)) = conns.get(&id).map(|c| c.as_ref()) {
+                if let Some(Conn::Container(_)) = conns.get(&id).map(|c| c.as_ref()) {
                     conns.remove(&id);
                     let _ = a.emit("agent:closed", json!({ "conn": id, "error": why }));
                 }
             };
-            docker::Agent::start(&docker_path(&app), &container, agents_dir(&app), Box::new(status), Box::new(on_event), Box::new(on_close))
+            docker::Agent::start(place, agents_dir(&app), Box::new(status), Box::new(on_event), Box::new(on_close))
                 .await
-                .map(|a| Conn::Docker(Arc::new(a)))
+                .map(|a| Conn::Container(Arc::new(a)))
         }
         _ => Err("unknown kind of project".into()),
     };
@@ -278,8 +308,15 @@ async fn connect(app: AppHandle, state: State<'_, App>, target: Target, conn: St
         made.close();
         return Err("disconnected".into());
     }
+    let reply = match &made {
+        Conn::Container(a) => match &a.place {
+            Place::OpenShift { pod, .. } => json!({ "pod": pod }),
+            Place::Docker { .. } => json!({}),
+        },
+        Conn::Local(_) => json!({}),
+    };
     state.conns.lock().unwrap().insert(conn, Arc::new(made));
-    Ok(())
+    Ok(reply)
 }
 
 fn disconnect_conn(state: &App, conn: &str) {
@@ -300,7 +337,7 @@ async fn conn_call(c: &Conn, method: &str, params: Value) -> Result<Value, Strin
             let (s, method) = (s.clone(), method.to_string());
             tauri::async_runtime::spawn_blocking(move || s.call(&method, params)).await.map_err(|e| e.to_string())?
         }
-        Conn::Docker(a) => a.call(method, params).await,
+        Conn::Container(a) => a.call(method, params).await,
     }
 }
 
@@ -342,11 +379,11 @@ async fn download_file(state: State<'_, App>, conn: String, path: String, to: St
             }
             conn_call(&c, "fs.copy", json!({ "from": path, "to": to })).await.map(|_| ())
         }
-        Conn::Docker(a) => {
+        Conn::Container(a) => {
             if std::path::Path::new(&to).is_dir() {
                 std::fs::remove_dir_all(&to).map_err(|e| e.to_string())?;
             }
-            docker::run(&a.docker, &["cp", "--", &format!("{}:{path}", a.container), &to]).await.map(|_| ())
+            a.place.copy_out(&path, &to).await
         }
     }
 }
@@ -363,8 +400,8 @@ async fn drop_files(state: State<'_, App>, conn: String, paths: Vec<String>, dir
             Conn::Local(_) => {
                 conn_call(&c, "fs.copy", json!({ "from": from, "to": to })).await?;
             }
-            Conn::Docker(a) => {
-                docker::run(&a.docker, &["cp", "--", &from, &format!("{}:{to}", a.container)]).await?;
+            Conn::Container(a) => {
+                a.place.copy_in(&from, &to).await?;
             }
         }
         made.push(to);
@@ -559,6 +596,7 @@ fn main() {
             theme_remove,
             platform,
             docker_containers,
+            openshift_pods,
             connect,
             disconnect,
             call,

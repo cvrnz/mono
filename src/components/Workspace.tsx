@@ -67,6 +67,7 @@ function projectLabel(p: S.Project): string {
   if (c.state === 'idle') return 'New project'
   const t = c.target
   if (t.kind === 'local') return basename(t.folder || (S.isConnected(c) ? c.hello.root : '')) || 'Folder'
+  if (t.kind === 'openshift') return t.workload ?? t.pod
   return t.container
 }
 
@@ -75,7 +76,12 @@ function projectDetails(p: S.Project): string {
   if (c.state === 'idle') return 'Not connected'
   const t = c.target
   const folder = S.isConnected(c) ? c.hello.root : t.folder
-  const where = t.kind === 'local' ? `this computer · ${folder}` : `container ${t.container} · ${folder || '~'}`
+  const where =
+    t.kind === 'local'
+      ? `this computer · ${folder}`
+      : t.kind === 'openshift'
+        ? `OpenShift ${t.namespace}/${t.pod}, container ${t.container} · ${folder || '~'}`
+        : `container ${t.container} · ${folder || '~'}`
   const state = c.state === 'connecting' ? ' (connecting)' : c.state === 'lost' ? ' (disconnected)' : ''
   return where + state
 }

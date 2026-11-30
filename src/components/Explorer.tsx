@@ -344,7 +344,7 @@ function Tree({ tab, active, root, home }: Props & { root: string; home: string 
     }
   }
 
-  const inDocker = S.useProject((p) => p.conn.state !== 'idle' && p.conn.target.kind === 'docker')
+  const inDocker = S.useProject((p) => p.conn.state !== 'idle' && p.conn.target.kind !== 'local')
 
   const download = async (n: Node = node) => {
     const list = chosen(n).length ? chosen(n) : [n]

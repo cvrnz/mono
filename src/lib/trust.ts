@@ -6,8 +6,7 @@ import * as S from './store'
 function folderKey(project: string, s: S.State = S.get()): string | null {
   const c = s.projects.find((p) => p.id === project)?.conn
   if (!c || !S.isConnected(c)) return null
-  const where = c.target.kind === 'docker' ? `docker:${c.target.container}` : 'local'
-  return `${where}:${c.hello.root}`
+  return `${S.targetPlace(c.target)}:${c.hello.root}`
 }
 
 /** Whether git may run in a project: a repo's own settings can make git run programs, so a folder has to be trusted first. */

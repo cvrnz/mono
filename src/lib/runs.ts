@@ -12,7 +12,7 @@ const MAX_OUTPUT = 4 << 20
 const encoder = new TextEncoder()
 
 export function targetKey(t: S.Target): string {
-  return t.kind === 'docker' ? `docker:${t.container}:${t.folder}` : `local:${t.folder}`
+  return `${S.targetPlace(t)}:${t.folder}`
 }
 
 function currentKey(): string | null {

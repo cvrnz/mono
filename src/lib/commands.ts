@@ -334,6 +334,15 @@ export const commands: Command[] = [
     },
   },
   {
+    name: 'OcPath',
+    desc: 'Set where the oc command is, for OpenShift pods (kubectl works too; empty to find oc on PATH)',
+    aliases: ['OpenShiftPath'],
+    run: async (args) => {
+      const v = args.trim() || (await prompt('Path to oc', S.get().settings.ocPath ?? '', 'Leave empty to find it on PATH'))
+      if (v !== null) updateSettings({ ocPath: v.trim() || undefined })
+    },
+  },
+  {
     name: 'Keys',
     desc: 'Change keyboard shortcuts',
     aliases: ['Shortcuts', 'KeyboardShortcuts', 'Keybindings'],

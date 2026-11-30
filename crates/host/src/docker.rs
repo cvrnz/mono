@@ -22,22 +22,115 @@ pub struct Container {
     service: Option<String>,
 }
 
-fn not_found(docker: &str) -> String {
-    format!("couldn't find the docker command ({docker}); install Docker, or set its path")
+fn not_found(program: &str) -> String {
+    if crate::openshift::is_oc(program) {
+        format!("couldn't find the oc command ({program}); install the OpenShift CLI, or set its path")
+    } else {
+        format!("couldn't find the docker command ({program}); install Docker, or set its path")
+    }
 }
 
-pub async fn run(docker: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(docker)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .await
-        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found(docker) } else { e.to_string() })?;
+fn spawn_error(program: &str, e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound { not_found(program) } else { e.to_string() }
+}
+
+fn output(program: &str, args: &[&str], out: std::process::Output) -> Result<String, String> {
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() { format!("docker {} failed", args.first().unwrap_or(&"")) } else { err });
+        let name = Path::new(program).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return Err(if err.is_empty() { format!("{name} {} failed", args.first().unwrap_or(&"")) } else { err });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Runs `docker` (or `oc`) and returns what it printed.
+pub async fn run(program: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new(program).args(args).stdin(Stdio::null()).output().await.map_err(|e| spawn_error(program, e))?;
+    output(program, args, out)
+}
+
+/// Where a container is and how to reach it.
+#[derive(Clone, Debug)]
+pub enum Place {
+    Docker { docker: String, container: String },
+    /// A container of an OpenShift (or Kubernetes) pod, reached with `oc`.
+    OpenShift { oc: String, namespace: String, pod: String, container: String },
+}
+
+impl Place {
+    fn program(&self) -> &str {
+        match self {
+            Place::Docker { docker, .. } => docker,
+            Place::OpenShift { oc, .. } => oc,
+        }
+    }
+
+    fn exec_args<'a>(&'a self, stdin: bool, cmd: &[&'a str]) -> Vec<&'a str> {
+        let mut args = vec!["exec"];
+        if stdin {
+            args.push("-i");
+        }
+        match self {
+            Place::Docker { container, .. } => args.push(container),
+            Place::OpenShift { namespace, pod, container, .. } => args.extend(["-n", namespace, pod, "-c", container, "--"]),
+        }
+        args.extend(cmd);
+        args
+    }
+
+    /// Runs a command inside the container.
+    pub async fn exec(&self, cmd: &[&str]) -> Result<String, String> {
+        run(self.program(), &self.exec_args(false, cmd)).await
+    }
+
+    fn remote(&self, path: &str) -> String {
+        match self {
+            Place::Docker { container, .. } => format!("{container}:{path}"),
+            Place::OpenShift { pod, .. } => format!("{pod}:{path}"),
+        }
+    }
+
+    fn cp_args<'a>(&'a self, from: &'a str, to: &'a str) -> Vec<&'a str> {
+        match self {
+            Place::Docker { .. } => vec!["cp", "--", from, to],
+            Place::OpenShift { namespace, container, .. } => vec!["cp", "-n", namespace, "-c", container, from, to],
+        }
+    }
+
+    /// Copies a file or folder out of the container (OpenShift needs `tar` in the container for this).
+    pub async fn copy_out(&self, path: &str, to: &str) -> Result<(), String> {
+        let from = self.remote(path);
+        run(self.program(), &self.cp_args(&from, to)).await.map(|_| ())
+    }
+
+    /// Copies a file or folder from this computer into the container (OpenShift needs `tar` there).
+    pub async fn copy_in(&self, from: &str, path: &str) -> Result<(), String> {
+        let to = self.remote(path);
+        run(self.program(), &self.cp_args(from, &to)).await.map(|_| ())
+    }
+
+    /// Puts the helper at `remote`. `oc cp` needs `tar` in the container, so OpenShift pipes it through `sh` instead.
+    async fn put_helper(&self, local: &Path, data: &[u8], remote: &str) -> Result<(), String> {
+        let Place::OpenShift { .. } = self else {
+            let to = self.remote(remote);
+            return run(self.program(), &["cp", &local.to_string_lossy(), &to]).await.map(|_| ());
+        };
+        let script = r#"cat > "$1.part" && chmod 755 "$1.part" && mv -f "$1.part" "$1""#;
+        let args = self.exec_args(true, &["sh", "-c", script, "sh", remote]);
+        let mut child = Command::new(self.program())
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| spawn_error(self.program(), e))?;
+        let mut stdin = child.stdin.take().ok_or("no stdin")?;
+        let wrote = stdin.write_all(data).await;
+        drop(stdin);
+        let out = child.wait_with_output().await.map_err(|e| e.to_string())?;
+        output(self.program(), &args, out)?;
+        wrote.map_err(|e| format!("couldn't copy the helper: {e}"))
+    }
 }
 
 pub async fn containers(docker: &str) -> Result<Vec<Container>, String> {
@@ -75,13 +168,17 @@ fn digest(data: &[u8]) -> String {
     format!("{h:016x}")
 }
 
-async fn arch(docker: &str, container: &str) -> Result<&'static str, String> {
-    let image = run(docker, &["inspect", "--format", "{{.Image}}", container]).await?;
-    let a = match run(docker, &["image", "inspect", "--format", "{{.Architecture}}", image.trim()]).await {
-        Ok(a) if !a.trim().is_empty() => a,
-        _ => run(docker, &["exec", container, "uname", "-m"])
-            .await
-            .map_err(|e| format!("couldn't tell which kind of CPU the container is for: {e}"))?,
+async fn arch(place: &Place) -> Result<&'static str, String> {
+    let from_image = match place {
+        Place::Docker { docker, container } => match run(docker, &["inspect", "--format", "{{.Image}}", container]).await {
+            Ok(image) => run(docker, &["image", "inspect", "--format", "{{.Architecture}}", image.trim()]).await.ok(),
+            Err(e) => return Err(e),
+        },
+        Place::OpenShift { .. } => None,
+    };
+    let a = match from_image {
+        Some(a) if !a.trim().is_empty() => a,
+        _ => place.exec(&["uname", "-m"]).await.map_err(|e| format!("couldn't tell which kind of CPU the container is for: {e}"))?,
     };
     match a.trim() {
         "arm64" | "aarch64" => Ok("arm64"),
@@ -90,25 +187,23 @@ async fn arch(docker: &str, container: &str) -> Result<&'static str, String> {
     }
 }
 
-async fn install(docker: &str, container: &str, agents: &Path, status: &(dyn Fn(&str) + Send + Sync)) -> Result<String, String> {
-    let arch = arch(docker, container).await?;
+async fn install(place: &Place, agents: &Path, status: &(dyn Fn(&str) + Send + Sync)) -> Result<String, String> {
+    let arch = arch(place).await?;
     let local = agents.join(format!("mono-agent-{arch}"));
     let data = tokio::fs::read(&local).await.map_err(|e| format!("the container helper is missing ({}): {e}", local.display()))?;
     let remote = format!("/tmp/mono-agent-{}", digest(&data));
-    if run(docker, &["exec", container, &remote, "--version"]).await.is_ok() {
+    if place.exec(&[&remote, "--version"]).await.is_ok() {
         return Ok(remote);
     }
     status("Copying the helper…");
-    let target = format!("{container}:{remote}");
-    run(docker, &["cp", &local.to_string_lossy(), &target]).await?;
+    place.put_helper(&local, &data, &remote).await?;
     Ok(remote)
 }
 
 type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
 pub struct Agent {
-    pub docker: String,
-    pub container: String,
+    pub place: Place,
     stdin: tokio::sync::Mutex<ChildStdin>,
     pending: Pending,
     next: AtomicU64,
@@ -117,24 +212,23 @@ pub struct Agent {
 
 impl Agent {
     pub async fn start(
-        docker: &str,
-        container: &str,
+        place: Place,
         agents: PathBuf,
         status: Box<dyn Fn(&str) + Send + Sync>,
         on_event: Box<dyn Fn(&str, Value) + Send + Sync>,
         on_close: Box<dyn Fn(String) + Send + Sync>,
     ) -> Result<Agent, String> {
         status("Checking the container…");
-        let remote = install(docker, container, &agents, status.as_ref()).await?;
+        let remote = install(&place, &agents, status.as_ref()).await?;
         status("Starting…");
-        let mut child = Command::new(docker)
-            .args(["exec", "-i", container, &remote])
+        let mut child = Command::new(place.program())
+            .args(place.exec_args(true, &[&remote]))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found(docker) } else { e.to_string() })?;
+            .map_err(|e| spawn_error(place.program(), e))?;
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let mut stderr = child.stderr.take().ok_or("no stderr")?;
@@ -182,7 +276,7 @@ impl Agent {
             }
             on_close(why);
         });
-        Ok(Agent { docker: docker.into(), container: container.into(), stdin: tokio::sync::Mutex::new(stdin), pending, next: AtomicU64::new(0), child: Mutex::new(Some(child)) })
+        Ok(Agent { place, stdin: tokio::sync::Mutex::new(stdin), pending, next: AtomicU64::new(0), child: Mutex::new(Some(child)) })
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -230,7 +324,7 @@ mod tests {
         let agents = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources/agent");
         let closed = Arc::new(Mutex::new(None));
         let seen = closed.clone();
-        let agent = Agent::start("docker", &container, agents, Box::new(|_| {}), Box::new(|_, _| {}), Box::new(move |why| *seen.lock().unwrap() = Some(why)))
+        let agent = Agent::start(Place::Docker { docker: "docker".into(), container: container.clone() }, agents, Box::new(|_| {}), Box::new(|_, _| {}), Box::new(move |why| *seen.lock().unwrap() = Some(why)))
             .await
             .unwrap();
         let hello = agent.call("hello", json!({})).await.unwrap();
