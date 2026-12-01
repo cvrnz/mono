@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/agent", "crates/host", "src-tauri"]
+members = ["crates/core", "crates/host", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,8 +21,3 @@ codegen-units = 1
 lto = true
 strip = true
 
-# The container helper is copied into every container, so it stays as small as possible.
-[profile.agent]
-inherits = "release"
-opt-level = "z"
-panic = "abort"

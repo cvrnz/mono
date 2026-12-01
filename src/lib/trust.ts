@@ -2,7 +2,7 @@ import { isInside } from './paths'
 import { updateSettings } from './settings'
 import * as S from './store'
 
-/** The folder a project has open, told apart by where it lives (this computer or a container). */
+/** The folder a project has open, keyed like run configs (see runs.ts targetKey). */
 function folderKey(project: string, s: S.State = S.get()): string | null {
   const c = s.projects.find((p) => p.id === project)?.conn
   if (!c || !S.isConnected(c)) return null

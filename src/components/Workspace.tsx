@@ -66,9 +66,7 @@ function projectLabel(p: S.Project): string {
   const c = p.conn
   if (c.state === 'idle') return 'New project'
   const t = c.target
-  if (t.kind === 'local') return basename(t.folder || (S.isConnected(c) ? c.hello.root : '')) || 'Folder'
-  if (t.kind === 'openshift') return t.workload ?? t.pod
-  return t.container
+  return basename(t.folder || (S.isConnected(c) ? c.hello.root : '')) || 'Folder'
 }
 
 function projectDetails(p: S.Project): string {
@@ -76,12 +74,7 @@ function projectDetails(p: S.Project): string {
   if (c.state === 'idle') return 'Not connected'
   const t = c.target
   const folder = S.isConnected(c) ? c.hello.root : t.folder
-  const where =
-    t.kind === 'local'
-      ? `this computer · ${folder}`
-      : t.kind === 'openshift'
-        ? `OpenShift ${t.namespace}/${t.pod}, container ${t.container} · ${folder || '~'}`
-        : `container ${t.container} · ${folder || '~'}`
+  const where = `this computer · ${folder}`
   const state = c.state === 'connecting' ? ' (connecting)' : c.state === 'lost' ? ' (disconnected)' : ''
   return where + state
 }
@@ -120,7 +113,7 @@ function ProjectBar() {
       })}
       <div
         className={`project add ${noDrag}`}
-        title="Open another container or folder"
+        title="Open another folder"
         onMouseDown={(e) => {
           if (e.button !== 0) return
           e.preventDefault()
@@ -279,7 +272,7 @@ function LostBanner() {
   if (conn.state !== 'lost') return null
   return (
     <div className="lost-banner">
-      <span>Lost the connection to the container.</span>
+      <span>Lost the connection to the project.</span>
       <span className="why" title={conn.error}>
         {conn.error}
       </span>

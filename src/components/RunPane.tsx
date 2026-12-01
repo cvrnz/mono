@@ -160,7 +160,7 @@ export default function RunPane({ tab, active }: Props) {
       <input placeholder="Command, like pnpm dev" value={f.command} spellCheck={false} onChange={(e) => setForm({ ...f, command: e.target.value })} />
       <div className="run-form-folder">
         <input placeholder="Folder (optional, from the project root)" value={f.cwd} spellCheck={false} onChange={(e) => setForm({ ...f, cwd: e.target.value })} />
-        {conn.state === 'connected' && conn.target.kind === 'local' && (
+        {conn.state === 'connected' && (
           <span className="run-btn" title="Choose a folder" onMouseDown={(e) => (e.preventDefault(), pickFolder(f))}>
             Choose…
           </span>

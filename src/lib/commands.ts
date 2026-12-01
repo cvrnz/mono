@@ -307,7 +307,7 @@ export const commands: Command[] = [
   { name: 'ResetZoom', desc: 'Put the window back to its normal size', keys: 'Mod+0', aliases: ['ActualSize'], always: true, run: () => zoom(0) },
   {
     name: 'Reconnect',
-    desc: 'Reconnect to the container',
+    desc: 'Reconnect the project',
     run: () => {
       const c = S.get().conn
       if (c.state === 'lost') reconnect()
@@ -316,32 +316,15 @@ export const commands: Command[] = [
   },
   {
     name: 'Restart',
-    desc: 'Restart the connection to the container (open files and unsaved changes stay)',
+    desc: "Restart the project's connection (open files and unsaved changes stay)",
     run: async () => {
       const c = S.get().conn
       if (c.state === 'connected') S.set({ conn: { state: 'lost', hello: c.hello, target: c.target, error: 'Restarting…' } })
       await reconnect()
     },
   },
-  { name: 'NewProject', desc: 'Open another container or folder alongside this one', aliases: ['project'], run: () => newProject() },
+  { name: 'NewProject', desc: 'Open another folder alongside this one', aliases: ['project'], run: () => newProject() },
   { name: 'Disconnect', desc: 'Close this project and its connection', aliases: ['CloseProject'], run: () => disconnect() },
-  {
-    name: 'DockerPath',
-    desc: 'Set where the docker command is (empty to find it on PATH)',
-    run: async (args) => {
-      const v = args.trim() || (await prompt('Path to docker', S.get().settings.dockerPath ?? '', 'Leave empty to find it on PATH'))
-      if (v !== null) updateSettings({ dockerPath: v.trim() || undefined })
-    },
-  },
-  {
-    name: 'OcPath',
-    desc: 'Set where the oc command is, for OpenShift pods (kubectl works too; empty to find oc on PATH)',
-    aliases: ['OpenShiftPath'],
-    run: async (args) => {
-      const v = args.trim() || (await prompt('Path to oc', S.get().settings.ocPath ?? '', 'Leave empty to find it on PATH'))
-      if (v !== null) updateSettings({ ocPath: v.trim() || undefined })
-    },
-  },
   {
     name: 'Keys',
     desc: 'Change keyboard shortcuts',

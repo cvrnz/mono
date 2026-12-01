@@ -1,36 +1,19 @@
 # Mono
 
-Mono is a desktop editor for folders on your computer, inside the Docker containers
-running on it, and inside OpenShift pods. It's built with Tauri: a Rust backend and a React page (Monaco with Vim
-keybindings, xterm.js terminals) in the system's web view. It has an explorer, source control,
+Mono is a desktop editor for folders on your computer. It's built with Tauri: a Rust backend
+and a React page (Monaco with Vim keybindings, xterm.js terminals) in the system's web view. It has an explorer, source control,
 fuzzy file and text search, terminals, a command palette, themes, and SQL tabs for querying
 databases.
 
 ## Using it
 
-- **This computer**: press **Connect** to work in your home folder, or type another folder's
-  path first. Terminals run your login shell; source control uses the `git` you have installed.
-- **A Docker container**: pick a running container from the list (Compose containers show their
-  project and service), optionally a folder (the default is the container's working
-  directory), and press **Connect**. Mono copies a small helper program into the container
-  (`/tmp/mono-agent-*`) and runs it with `docker exec`; it reads and writes files, searches,
-  runs shells and git there. It works with Docker Desktop, OrbStack and Colima, on amd64 and
-  arm64 containers. Terminals need a shell in the container and source control needs `git`.
-- **An OpenShift pod**: log in with `oc login` first. Mono lists the running containers of the
-  pods in the current project (`oc project`); type another project and press **Show pods** to
-  list that one's. Pick one, optionally a folder, and press **Connect**. The helper is the same,
-  piped in and run with `oc exec` (so the container needs `sh`; it goes in `/tmp`, which has to
-  be writable). Recents remember the pod's Deployment, DeploymentConfig or StatefulSet, so they
-  still open after a rollout replaces the pod. Downloading from the Explorer and dropping files
-  in use `oc cp`, which needs `tar` in the container. `kubectl` works in place of `oc` (set
-  **Path to oc**, or the `OcPath` command).
+Press **Connect** on the connect screen to work in your home folder, or type another folder's
+path first. Recent folders are listed at the top. Terminals run your login shell; source control
+uses the `git` you have installed.
 
-Recent folders and containers are listed at the top.
-
-Once connected, `ChangeDirectory` (or `cd path`) moves the project to another folder: on this
-computer it opens a folder picker, in a container it asks for a path (relative paths start from
-the current folder). New terminals open there, the Explorer shows it, and the Git tab looks for
-repos under it.
+Once connected, `ChangeDirectory` moves the project to another folder: with no argument it opens
+a folder picker, or give it a path (`cd path`; relative paths start from the current folder).
+New terminals open there, the Explorer shows it, and the Git tab looks for repos under it.
 
 Shortcuts use Cmd on macOS and Ctrl elsewhere:
 
@@ -51,7 +34,7 @@ Shortcuts use Cmd on macOS and Ctrl elsewhere:
 | J / K | Next / previous pane: the parts of Explorer, Git, Search and SQL (sidebar, editor, results), then splits |
 | 1 … 9 | Switch to the first … ninth project |
 
-Several projects (folders or containers) can be open in one window, each with its own
+Several projects (folders) can be open in one window, each with its own
 connection, tabs and terminals. They're listed left of the tabs: `+` (or the `NewProject`
 command) opens another on the connect screen, a middle click or `Disconnect` closes one, and
 Cmd+1, Cmd+2, ... switch between them.
@@ -104,8 +87,7 @@ how solid the background stays). On Linux the compositor does the blurring, if i
   Ctrl+J/K move, Enter opens the file at the match, Esc goes back. The `Search` and `Grep`
   commands take what to search for (`Grep TODO`). The query stays when you leave the tab.
 - **SQL** (Cmd+D, the `Sql` command, or `Sql <saved connection>`): a tab connected to a PostgreSQL,
-  MySQL/MariaDB, SQL Server or SQLite database. Queries run from this computer (not in the
-  container). The left lists the saved connections
+  MySQL/MariaDB, SQL Server or SQLite database. The left lists the saved connections
   (`a` new, `e` edit, `d` delete, Enter connect); connected, it lists the tables and views (by
   schema when there are several) and their columns: `l`/`h` expand and collapse, Enter shows a
   table's first 100 rows, `i` inserts the name in the query, `y` copies it, `R` refreshes.
@@ -121,8 +103,7 @@ how solid the background stays). On Linux the compositor does the blurring, if i
   folders and `node_modules`) and listed as a tree; `GitDepth 6` looks deeper.
 - **Welcome**: Tab shows another piece of art; `i`, `a` or `o` starts a new file.
 
-Settings (theme, Vim on/off, line numbers, font, centered width, the paths to `docker` and `oc`, recent
-connections) are saved in `settings.json` in the app's config folder
+Settings (theme, Vim on/off, line numbers, font, centered width, recent folders) are saved in `settings.json` in the app's config folder
 (`~/Library/Application Support/dev.mono.app` on macOS, `~/.config/dev.mono.app` on Linux).
 
 Your own themes go in a `themes` folder there, one JSON file each, and are listed first in
@@ -159,9 +140,7 @@ button; open files and unsaved changes stay, and terminals start a new shell whe
 
 ## Building
 
-Needs Node, pnpm and Rust (rustup). The container helper is cross-compiled for Linux
-(`aarch64-unknown-linux-musl` and `x86_64-unknown-linux-musl`, linked with `rust-lld`, which
-comes with Rust); `pnpm agent` adds the targets if they're missing.
+Needs Node, pnpm and Rust (rustup).
 
 ```sh
 pnpm install
@@ -169,7 +148,7 @@ pnpm app      # run in development
 pnpm bundle   # build Mono.app and a .dmg into target/release/bundle
 ```
 
-The app finds `docker`, `oc`, `git` and your shell's tools through your login shell's PATH, so it
+The app finds `git` and your shell's tools through your login shell's PATH, so it
 works when opened from Finder or the Dock.
 
 On macOS the bundle is ad-hoc signed as `dev.mono.app`. A copy downloaded from elsewhere still
@@ -191,9 +170,7 @@ pnpm build && pnpm lint
 cargo test --workspace
 ```
 
-Some tests need running services and are skipped without them:
-`MONO_TEST_CONTAINER=<a running container>` tests the Docker connection, `MONO_FAKE_OC_CONTAINER=<one> scripts/fake-oc.sh` stands in
-for `oc` (one pod that's really a Docker container) to try OpenShift without a cluster, and
+Some tests need running databases and are skipped without them:
 `MONO_TEST_PG_PORT` / `MONO_TEST_MYSQL_PORT` test Postgres (user `postgres`) and MySQL
 (user `root`, database `t`) with the password `pw`.
 
@@ -204,14 +181,9 @@ for `oc` (one pod that's really a Docker container) to try OpenShift without a c
   Explorer, SQL); `lib/` the rest: calls to the backend (`bridge.ts`, `agent.ts`), app
   state, actions, commands, shortcuts, Vim, themes, the saved session and the window.
 - `src-tauri/` — the app: Tauri commands and the menu and quit handling (`src/main.rs`).
-- `crates/host` — Docker containers and the helper's connection (`src/docker.rs`), OpenShift
-  pods (`src/openshift.rs`), the SQL tabs'
-  databases (`src/sql`: tokio-postgres, mysql_async, tiberius and rusqlite) and theme repos, used
-  by the app and by `mono-host`, the backend of Mono in the terminal (`src/main.rs`). That
+- `crates/host` — the SQL tabs' databases (`src/sql`: tokio-postgres, mysql_async, tiberius
+  and rusqlite) and theme repos, used by the app and by `mono-host`, the backend of Mono in the terminal (`src/main.rs`). That
   version is a Neovim plugin in its own repo, [cvrnz/mono-nvim](https://github.com/cvrnz/mono-nvim).
 - `crates/core` — what a project does with files, search (ripgrep's libraries), git and
-  terminals (portable-pty), called by method name with JSON. The app runs it in-process for
-  folders on this computer; the helper runs it inside containers.
-- `crates/agent` — the container helper: `crates/core` over stdin/stdout, one JSON message
-  per line. `scripts/build-agent.sh` builds it into `src-tauri/resources/agent`, which the app
-  bundles.
+  terminals (portable-pty), called by method name with JSON. The app and `mono-host` run it
+  in-process.

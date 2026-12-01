@@ -14,12 +14,27 @@ export async function loadSettings() {
   } catch {
   }
   if (saved.fontFamily === oldDefaultFont) delete saved.fontFamily
+  dropContainers(saved)
   S.set({ platform, settings: { ...S.defaultSettings, ...saved } })
   applyZoom()
   applyGlass()
   document.documentElement.dataset.platform = platform
   await loadUserThemes()
   void installThemes()
+}
+
+/** Mono used to open Docker containers and OpenShift pods too; forget those, and the paths to `docker` and `oc`. */
+function dropContainers(saved: Partial<S.Settings> & { dockerPath?: unknown; ocPath?: unknown }) {
+  const local = (t: { kind: string }) => t.kind === 'local'
+  delete saved.dockerPath
+  delete saved.ocPath
+  if (saved.recents) saved.recents = saved.recents.filter(local)
+  const session = saved.session
+  if (session?.projects.some((p) => !local(p.target))) {
+    const current = session.projects[session.current]
+    const projects = session.projects.filter((p) => local(p.target))
+    saved.session = { ...session, projects, current: Math.max(0, projects.indexOf(current)) }
+  }
 }
 
 async function installThemes() {

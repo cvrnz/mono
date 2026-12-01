@@ -7,7 +7,6 @@
     "dev": "vite",
     "build": "sh scripts/build-page.sh",
     "lint": "oxlint",
-    "agent": "sh scripts/build-agent.sh",
     "tauri": "tauri",
     "app": "tauri dev",
     "bundle": "tauri build"

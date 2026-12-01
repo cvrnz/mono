@@ -1,8 +1,0 @@
-[package]
-name = "mono-agent"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-mono-core.workspace = true
-serde_json.workspace = true

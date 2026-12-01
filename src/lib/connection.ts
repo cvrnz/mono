@@ -1,7 +1,7 @@
 import { agentFor } from './agent'
 import { errorText, invoke, on } from './bridge'
 import { open } from '@tauri-apps/plugin-dialog'
-import { choose, prompt, toast } from './dialogs'
+import { choose, toast } from './dialogs'
 import { join, normalize, pretty } from './paths'
 import { dirtyCount, focusActive, saveAll } from './actions'
 import { restoredTabs } from './session'
@@ -41,23 +41,18 @@ export function forget(target: S.Target) {
   updateSettings({ recents: S.get().settings.recents.filter((r) => !sameTarget(r, target)) })
 }
 
-/** An OpenShift pod is replaced (and renamed) on every rollout, so the app may connect to a newer one of the same workload. */
-function withPod(target: S.Target, reply: { pod?: string } | null): S.Target {
-  return target.kind === 'openshift' && reply?.pod && reply.pod !== target.pod ? { ...target, pod: reply.pod } : target
-}
-
 export async function connect(target: S.Target, id = S.get().project) {
   listen()
   S.setProject(id, { conn: { state: 'connecting', status: 'Connecting…', target } })
   try {
-    target = withPod(target, await invoke<{ pod?: string }>('connect', { target, conn: id }))
+    await invoke('connect', { target, conn: id })
     const hello = await agentFor(id).hello(target.folder || undefined)
     if (!S.project(id)) {
       invoke('disconnect', { conn: id }).catch(() => {})
       return
     }
     attempts.delete(id)
-    const resolved = target.kind === 'local' ? { ...target, folder: hello.root } : target
+    const resolved = { ...target, folder: hello.root }
     S.setProject(id, (p) => ({ conn: { state: 'connected', hello, target: resolved }, session: p.session + 1 }))
     remember({ ...resolved, folder: resolved.folder || hello.root })
     const restored = restoredTabs(id, resolved)
@@ -80,10 +75,10 @@ export async function reconnect(id = S.get().project) {
   if (c?.state !== 'lost' || c.reconnecting) return
   S.setProject(id, { conn: { ...c, reconnecting: true } })
   try {
-    const target = withPod(c.target, await invoke<{ pod?: string }>('connect', { target: c.target, conn: id }))
+    await invoke('connect', { target: c.target, conn: id })
     const hello = await agentFor(id).hello(c.hello.root)
     attempts.delete(id)
-    S.setProject(id, (p) => ({ conn: { state: 'connected', hello, target }, session: p.session + 1 }))
+    S.setProject(id, (p) => ({ conn: { state: 'connected', hello, target: c.target }, session: p.session + 1 }))
   } catch (err) {
     const now = S.project(id)?.conn
     if (now?.state === 'lost') S.setProject(id, { conn: { ...now, reconnecting: false, error: errorText(err) } })
@@ -99,11 +94,7 @@ export async function changeDirectory(path = '') {
   }
   let dir: string | null = path.trim()
   if (!dir) {
-    dir =
-      c.target.kind === 'local'
-        ? await open({ directory: true, defaultPath: c.hello.root, title: 'Change directory' }).catch(() => null)
-        : await prompt('Change directory', pretty(c.hello.root, '', c.hello.home), 'A folder in the container')
-    dir = dir?.trim() || null
+    dir = (await open({ directory: true, defaultPath: c.hello.root, title: 'Change directory' }).catch(() => null))?.trim() || null
   }
   if (!dir) return
   if (!dir.startsWith('/') && !dir.startsWith('~')) dir = normalize(join(c.hello.root, dir))
