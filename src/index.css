@@ -2104,6 +2104,41 @@ kbd:last-of-type {
    cover the whole window take the same see-through background, and hide what they cover. */
 :root[data-glass] {
   --window: color-mix(in srgb, var(--bg) var(--glass, 80%), transparent);
+  /* Fills (selected tabs and rows, keys, badges) become light tints the desktop shows through. The theme sets
+     these inline on <html>, so they need !important to win. Monaco and xterm take their colors from the
+     palette, not these. */
+  --raised: color-mix(in srgb, var(--fg) 11%, transparent) !important;
+  --selection: color-mix(in srgb, var(--fg) 17%, transparent) !important;
+  --hover: color-mix(in srgb, var(--fg) 6%, transparent);
+  --glass-edge: inset 0 0 0 1px color-mix(in srgb, var(--fg) 7%, transparent);
+  /* Panels that sit over content (menus, toasts, sticky headers) blur what's under them instead. */
+  --glass-panel: color-mix(in srgb, var(--bg) 55%, transparent);
+  --glass-blur: blur(24px) saturate(1.5);
+}
+:root[data-glass] .tab.active,
+:root[data-glass] .project.active,
+:root[data-glass] kbd,
+:root[data-glass] .statusbar .mode {
+  box-shadow: var(--glass-edge);
+}
+:root[data-glass] .floating,
+:root[data-glass] .toast,
+:root[data-glass] .lost-banner,
+:root[data-glass] .vim-status,
+:root[data-glass] .image-tools,
+:root[data-glass] .preview-edit,
+:root[data-glass] .sql-head,
+:root[data-glass] .sql-num,
+:root[data-glass] .sheet-scroll th {
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+:root[data-glass] .toast:hover {
+  background: color-mix(in srgb, var(--fg) 10%, var(--glass-panel));
+}
+:root[data-glass] .run-form input {
+  background: var(--raised);
 }
 :root[data-glass] body,
 :root[data-glass] #root,
