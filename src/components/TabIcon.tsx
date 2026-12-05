@@ -6,6 +6,7 @@ const paths: Record<FixedKind, string> = {
   run: 'M7 4.5v15l12-7.5z',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5',
   database: 'M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  claude: 'M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9',
 }
 
 export default function TabIcon({ kind }: { kind: FixedKind }) {

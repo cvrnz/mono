@@ -242,3 +242,49 @@ fn watched_folders_report_changes() {
     wait_for(&events, "fs.changed", |p| p["dirs"].as_array().unwrap().iter().any(|d| d == &json!(sub)));
     s.call("fs.watch", json!({ "paths": [] })).unwrap();
 }
+
+#[test]
+fn claude_sessions_dir_dashes_everything_but_letters_and_digits() {
+    let home = std::path::Path::new("/Users/me");
+    assert_eq!(crate::claude::sessions_dir(home, "/Users/me/.claude"), home.join(".claude/projects/-Users-me--claude"));
+    assert_eq!(crate::claude::sessions_dir(home, "/a/my_app-2"), home.join(".claude/projects/-a-my-app-2"));
+}
+
+#[test]
+fn claude_session_title_prefers_its_name_then_claudes_then_the_first_prompt() {
+    let (_d, w) = dir();
+    let path = std::path::Path::new(&w).join("s.jsonl");
+    let prompt = json!({ "type": "user", "uuid": "1", "message": { "role": "user", "content": "Fix the   build\nplease" } });
+    let meta = json!({ "type": "user", "uuid": "0", "isMeta": true, "message": { "role": "user", "content": "<command-name>/clear</command-name>" } });
+    let write = |lines: &[Value]| std::fs::write(&path, lines.iter().map(|l| l.to_string() + "\n").collect::<String>()).unwrap();
+    write(&[meta.clone()]);
+    assert_eq!(crate::claude::session_title(&path), None);
+    write(&[meta.clone(), prompt.clone()]);
+    assert_eq!(crate::claude::session_title(&path).as_deref(), Some("Fix the build please"));
+    write(&[prompt.clone(), json!({ "type": "ai-title", "aiTitle": "Old" }), json!({ "type": "ai-title", "aiTitle": "Build fix" })]);
+    assert_eq!(crate::claude::session_title(&path).as_deref(), Some("Build fix"));
+    write(&[prompt, json!({ "type": "custom-title", "customTitle": "Mine" }), json!({ "type": "ai-title", "aiTitle": "Build fix" })]);
+    assert_eq!(crate::claude::session_title(&path).as_deref(), Some("Mine"));
+}
+
+#[test]
+fn claude_transcript_follows_the_last_branch_across_compactions() {
+    let line = |v: Value| v.to_string() + "\n";
+    let text = [
+        line(json!({ "type": "user", "uuid": "a", "parentUuid": null, "message": { "role": "user", "content": "one" } })),
+        line(json!({ "type": "assistant", "uuid": "b", "parentUuid": "a", "message": { "role": "assistant", "content": [{ "type": "text", "text": "rewound" }] } })),
+        line(json!({ "type": "assistant", "uuid": "c", "parentUuid": "a", "message": { "role": "assistant", "content": [{ "type": "text", "text": "kept" }] } })),
+        line(json!({ "type": "ai-title", "aiTitle": "x" })),
+        line(json!({ "type": "system", "subtype": "compact_boundary", "uuid": "d", "parentUuid": null, "logicalParentUuid": "c" })),
+        line(json!({ "type": "user", "uuid": "e", "parentUuid": "d", "isCompactSummary": true, "message": { "role": "user", "content": "summary" } })),
+        line(json!({ "type": "assistant", "uuid": "s", "parentUuid": "e", "isSidechain": true, "message": { "role": "assistant", "content": "agent" } })),
+        line(json!({ "type": "user", "uuid": "f", "parentUuid": "e", "message": { "role": "user", "content": "x".repeat(30_000) } })),
+    ]
+    .concat();
+    let t = crate::claude::transcript_of(&text);
+    let kinds: Vec<&str> = t.iter().map(|v| v["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["user", "assistant", "system", "user", "user"]);
+    assert_eq!(t[1]["message"]["content"][0]["text"], "kept");
+    assert_eq!(t[3]["isCompactSummary"], true);
+    assert!(t[4]["message"]["content"].as_str().unwrap().len() < 20_010);
+}

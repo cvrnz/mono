@@ -185,7 +185,7 @@ export const commands: Command[] = [
   },
   {
     name: 'TabIcons',
-    desc: 'Show the Explorer, Git, Run, Search and SQL tabs as icons or as text',
+    desc: 'Show the Explorer, Git, Run, Search, SQL and Claude tabs as icons or as text',
     aliases: ['ToggleTabIcons'],
     run: () => {
       const tabIcons = S.get().settings.tabIcons === false
@@ -252,6 +252,14 @@ export const commands: Command[] = [
   },
   { name: 'Git', desc: 'Show or hide the Git sidebar', keys: 'Mod+G', aliases: ['SourceControl'], run: () => A.openScm() },
   { name: 'GitLog', desc: 'Show or hide the log in the Git sidebar', aliases: ['Log', 'ToggleLog'], run: () => A.toggleGitLog() },
+  {
+    name: 'Claude',
+    desc: 'Show or hide the Claude sidebar, with your Claude Code sessions for this folder',
+    keys: 'Mod+`',
+    aliases: ['ClaudeCode', 'Sessions', 'Chats'],
+    run: () => A.toggleClaude(),
+  },
+  { name: 'NewChat', desc: 'Start a new conversation with Claude Code', aliases: ['NewClaude', 'NewSession'], run: () => A.newChat() },
   { name: 'Run', desc: 'Show or hide the Run sidebar, with your run configurations', keys: 'Mod+R', aliases: ['RunConfigurations', 'Tasks'], run: () => A.toggleRun() },
   { name: 'Terminal', desc: 'Terminal in new tab', keys: 'Mod+T', aliases: ['terminal', 'term'], run: () => A.openTerminal() },
   { name: 'Split', desc: 'Terminal in horizontal split', keys: 'Mod+\\', aliases: ['split', 'sp'], run: () => A.splitTerminal('below') },
@@ -341,7 +349,7 @@ export const commands: Command[] = [
     },
   },
   { name: 'Palette', desc: 'Open or close the command palette', keys: 'Mod+P', hidden: true, run: () => A.togglePalette() },
-  { name: 'NextProject', desc: 'Switch to the next project', keys: 'Mod+`', aliases: ['NextEnvironment'], project: true, run: () => A.cycleProject(1) },
+  { name: 'NextProject', desc: 'Switch to the next project', aliases: ['NextEnvironment'], project: true, run: () => A.cycleProject(1) },
   { name: 'PreviousProject', desc: 'Switch to the previous project', keys: 'Mod+Shift+`', aliases: ['PreviousEnvironment'], project: true, run: () => A.cycleProject(-1) },
   ...Array.from({ length: 9 }, (_, i): Command => ({
     name: `Project${i + 1}`,

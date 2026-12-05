@@ -25,6 +25,7 @@ export type Repo = {
 export type Version = { content: string; binary: boolean }
 export type Commit = { hash: string; short: string; author: string; time: number; subject: string; refs: string }
 export type Match = { path: string; line: number; col: number; len?: number; text: string }
+export type ClaudeSession = { id: string; title: string; updated: number }
 export type GrepOptions = { case?: boolean; word?: boolean; regex?: boolean }
 
 export function agentFor(project: string | (() => string)) {
@@ -55,6 +56,11 @@ export function agentFor(project: string | (() => string)) {
     termInput: (id: string, data: string) => call<void>(conn(), 'term.input', { id, data }),
     termResize: (id: string, cols: number, rows: number) => call<void>(conn(), 'term.resize', { id, cols, rows }),
     termClose: (id: string) => call<void>(conn(), 'term.close', { id }),
+    claudeSessions: (cwd: string) => call<ClaudeSession[]>(conn(), 'claude.sessions', { cwd }),
+    claudeTranscript: (cwd: string, session: string) => call<any[]>(conn(), 'claude.transcript', { cwd, session }),
+    claudeStart: (id: string, cwd: string, resume?: string) => call<void>(conn(), 'claude.start', { id, cwd, resume }),
+    claudeSend: (id: string, message: unknown) => call<void>(conn(), 'claude.send', { id, message }),
+    claudeStop: (id: string) => call<void>(conn(), 'claude.stop', { id }),
   }
 }
 

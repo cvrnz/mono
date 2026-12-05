@@ -1,3 +1,4 @@
+mod claude;
 mod files;
 mod proc;
 mod scm;
@@ -16,6 +17,7 @@ pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 pub struct Service {
     terms: term::Terminals,
     watch: watch::Watch,
+    claude: claude::Claude,
 }
 
 fn args<T: DeserializeOwned>(params: Value) -> Result<T, String> {
@@ -29,7 +31,7 @@ fn json<T: serde::Serialize>(v: T) -> Result<Value, String> {
 
 impl Service {
     pub fn new(emit: Emit) -> Self {
-        Service { terms: term::Terminals::new(emit.clone()), watch: watch::Watch::new(emit) }
+        Service { terms: term::Terminals::new(emit.clone()), watch: watch::Watch::new(emit.clone()), claude: claude::Claude::new(emit) }
     }
 
     pub fn call(&self, method: &str, params: Value) -> Result<Value, String> {
@@ -58,12 +60,18 @@ impl Service {
             "term.input" => json(self.terms.input(args(params)?)?),
             "term.resize" => json(self.terms.resize(args(params)?)?),
             "term.close" => json(self.terms.close(args(params)?)),
+            "claude.sessions" => json(claude::sessions(args(params)?)),
+            "claude.transcript" => json(claude::transcript(args(params)?)?),
+            "claude.start" => json(self.claude.start(args(params)?)?),
+            "claude.send" => json(self.claude.send(args(params)?)?),
+            "claude.stop" => json(self.claude.stop(args(params)?)),
             _ => Err(format!("unknown method {method}")),
         }
     }
 
     pub fn close(&self) {
         self.terms.close_all();
+        self.claude.stop_all();
         self.watch.stop();
     }
 }

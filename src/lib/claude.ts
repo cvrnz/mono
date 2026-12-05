@@ -1,0 +1,286 @@
+import { useSyncExternalStore } from 'react'
+import { agentFor, onAgent, type ClaudeSession } from './agent'
+import { errorText } from './bridge'
+import * as S from './store'
+
+export type Tool = { kind: 'tool'; id: string; name: string; input: any; result?: string; error?: boolean }
+export type Item = { kind: 'user'; text: string } | { kind: 'text'; text: string } | Tool | { kind: 'note'; text: string; error?: boolean }
+
+/** `loading` reads a saved session; `working` is waiting on Claude's reply. */
+export type ChatState = 'loading' | 'idle' | 'working'
+
+export type Chat = {
+  tab: string
+  project: string
+  session?: string
+  items: Item[]
+  /** The text Claude is writing right now, until its message is complete. */
+  draft: string
+  state: ChatState
+  /** The `claude` process this chat talks to, while one is running. */
+  proc?: string
+  started?: number
+}
+
+const chats = new Map<string, Chat>()
+const tools = new Map<string, Map<string, number>>()
+const procs = new Map<string, string>()
+const stopping = new Set<string>()
+const stderr = new Map<string, string[]>()
+const listeners = new Set<() => void>()
+let version = 0
+let turns = 0
+
+function changed() {
+  version++
+  listeners.forEach((l) => l())
+}
+
+function subscribe(fn: () => void) {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+function update(tab: string, patch: Partial<Chat> | ((c: Chat) => Partial<Chat>)) {
+  const c = chats.get(tab)
+  if (!c) return
+  chats.set(tab, { ...c, ...(typeof patch === 'function' ? patch(c) : patch) })
+  changed()
+}
+
+export function useChat(tab: string): Chat | undefined {
+  return useSyncExternalStore(subscribe, () => chats.get(tab))
+}
+
+/** Changes whenever any chat does. */
+export function useVersion(): number {
+  return useSyncExternalStore(subscribe, () => version)
+}
+
+/** Changes when a session starts or a reply ends, so the session list can read it again. */
+export function useTurns(): number {
+  return useSyncExternalStore(subscribe, () => turns)
+}
+
+export function chatOf(tab: string): Chat | undefined {
+  return chats.get(tab)
+}
+
+export function liveChats(project: string): Chat[] {
+  return [...chats.values()].filter((c) => c.project === project && c.proc)
+}
+
+const rootOf = (project: string) => {
+  const c = S.project(project)?.conn
+  return c && S.isConnected(c) ? c.hello.root : null
+}
+
+export const sessions = (project: string, root: string): Promise<ClaudeSession[]> => agentFor(project).claudeSessions(root)
+
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.map((b) => (b?.type === 'text' ? b.text : b?.type === 'image' ? '[image]' : '')).filter(Boolean).join('\n')
+}
+
+/** A slash command's prompt, written by Claude Code as tags: /name args. */
+function commandText(text: string): string | null {
+  const name = text.match(/<command-name>([\s\S]*?)<\/command-name>/)?.[1]?.trim()
+  if (!name) return null
+  const args = text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1]?.trim()
+  return args ? `${name} ${args}` : name
+}
+
+const interrupted = (text: string) => text.startsWith('[Request interrupted')
+
+/** Adds a message from Claude Code (a saved transcript entry or a live stream-json line) to a chat's items. */
+function add(c: Chat, entry: any, live: boolean): Partial<Chat> {
+  const items = [...c.items]
+  const index = tools.get(c.tab) ?? new Map<string, number>()
+  tools.set(c.tab, index)
+  const push = (item: Item) => {
+    if (item.kind === 'tool') index.set(item.id, items.length)
+    items.push(item)
+  }
+  const content = entry.message?.content
+  if (entry.type === 'assistant') {
+    for (const b of Array.isArray(content) ? content : []) {
+      if (b.type === 'text' && b.text?.trim()) push({ kind: 'text', text: b.text })
+      else if (b.type === 'tool_use') push({ kind: 'tool', id: b.id, name: b.name, input: b.input ?? {} })
+    }
+    return { items, draft: '' }
+  }
+  if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
+    push({ kind: 'note', text: 'Conversation compacted' })
+    return { items }
+  }
+  if (entry.type !== 'user' || entry.isMeta || entry.isCompactSummary) return {}
+  if (Array.isArray(content)) {
+    for (const b of content) {
+      if (b.type !== 'tool_result') continue
+      const at = index.get(b.tool_use_id)
+      const tool = at === undefined ? undefined : items[at]
+      if (tool?.kind === 'tool') items[at!] = { ...tool, result: textOf(b.content), error: Boolean(b.is_error) }
+    }
+  }
+  const text = textOf(Array.isArray(content) ? content.filter((b: any) => b.type !== 'tool_result') : content).trim()
+  if (!text) return { items }
+  if (interrupted(text)) push({ kind: 'note', text: 'Interrupted' })
+  else if (!live) {
+    const command = commandText(text)
+    if (command) push({ kind: 'user', text: command })
+    else if (!text.startsWith('<')) push({ kind: 'user', text })
+  }
+  return { items }
+}
+
+function onLine(tab: string, line: any) {
+  const c = chats.get(tab)
+  if (!c) return
+  switch (line.type) {
+    case 'system':
+      if (line.subtype === 'init' && line.session_id && line.session_id !== c.session) {
+        turns++
+        update(tab, { session: line.session_id })
+        S.updateTab(tab, { session: line.session_id })
+      } else if (line.subtype === 'compact_boundary') update(tab, (c) => add(c, line, true))
+      return
+    case 'stream_event': {
+      const e = line.event
+      if (line.parent_tool_use_id) return
+      if (e?.type === 'message_start') update(tab, { draft: '' })
+      else if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta') update(tab, (c) => ({ draft: c.draft + e.delta.text }))
+      return
+    }
+    case 'assistant':
+    case 'user':
+      if (line.parent_tool_use_id) return
+      update(tab, (c) => add(c, line, true))
+      return
+    case 'result': {
+      const quiet = stopping.delete(tab)
+      turns++
+      const failed = line.is_error || (line.subtype && line.subtype !== 'success')
+      update(tab, (c) => ({
+        state: 'idle',
+        draft: '',
+        items: failed && !quiet ? [...c.items, { kind: 'note', text: line.result || errorName(line.subtype), error: true }] : c.items,
+      }))
+      return
+    }
+  }
+}
+
+function errorName(subtype: string | undefined): string {
+  if (subtype === 'error_max_turns') return 'Claude stopped: it reached the most turns it may take'
+  return `Claude stopped (${subtype ?? 'error'})`
+}
+
+let listening = false
+function listen() {
+  if (listening) return
+  listening = true
+  onAgent('claude.line', (p: { id: string; line: any }, project) => {
+    const tab = procs.get(`${project}/${p.id}`)
+    if (tab) onLine(tab, p.line)
+  })
+  onAgent('claude.stderr', (p: { id: string; text: string }, project) => {
+    const key = `${project}/${p.id}`
+    const lines = stderr.get(key) ?? []
+    lines.push(p.text)
+    stderr.set(key, lines.slice(-20))
+  })
+  onAgent('claude.exit', (p: { id: string; code: number }, project) => {
+    const key = `${project}/${p.id}`
+    const tab = procs.get(key)
+    procs.delete(key)
+    const why = stderr.get(key)?.join('\n').trim()
+    stderr.delete(key)
+    const c = tab ? chats.get(tab) : undefined
+    if (!tab || !c || c.proc !== p.id) return
+    const expected = stopping.delete(tab) || c.state !== 'working'
+    update(tab, (c) => ({
+      proc: undefined,
+      state: c.state === 'loading' ? 'loading' : 'idle',
+      draft: '',
+      items: expected ? c.items : [...c.items, { kind: 'note', text: `Claude quit (exit code ${p.code})${why ? `\n${why}` : ''}`, error: true }],
+    }))
+  })
+}
+
+/** Makes the chat behind a tab, reading its saved session the first time. */
+export function ensure(tab: string, project: string, session?: string) {
+  if (chats.has(tab)) return
+  listen()
+  chats.set(tab, { tab, project, session, items: [], draft: '', state: session ? 'loading' : 'idle' })
+  changed()
+  const root = rootOf(project)
+  if (!session || !root) return
+  agentFor(project)
+    .claudeTranscript(root, session)
+    .then((entries) => {
+      const c = chats.get(tab)
+      if (!c) return
+      tools.delete(tab)
+      let next: Chat = { ...c, items: [] }
+      for (const e of entries) next = { ...next, ...add(next, e, false) }
+      // Anything sent while it was loading goes after what was there before.
+      update(tab, { items: [...next.items, ...c.items], state: c.state === 'loading' ? 'idle' : c.state })
+    })
+    .catch((err) => update(tab, (c) => ({ state: c.state === 'loading' ? 'idle' : c.state, items: [{ kind: 'note', text: errorText(err), error: true }, ...c.items] })))
+}
+
+export async function send(tab: string, text: string) {
+  const c = chats.get(tab)
+  const root = c && rootOf(c.project)
+  if (!c || !root || !text.trim()) return
+  update(tab, (c) => ({ items: [...c.items, { kind: 'user', text }], state: 'working', draft: '', started: Date.now() }))
+  const agent = agentFor(c.project)
+  try {
+    let proc = c.proc
+    if (!proc) {
+      proc = S.newId('claude')
+      procs.set(`${c.project}/${proc}`, tab)
+      update(tab, { proc })
+      await agent.claudeStart(proc, root, c.session)
+    }
+    await agent.claudeSend(proc, { type: 'user', message: { role: 'user', content: text } })
+  } catch (err) {
+    update(tab, (c) => ({ state: 'idle', proc: undefined, items: [...c.items, { kind: 'note', text: errorText(err), error: true }] }))
+  }
+}
+
+let requests = 0
+/** Stops Claude's reply, the way Esc does in the terminal; the session keeps going. */
+export function interrupt(tab: string) {
+  const c = chats.get(tab)
+  if (!c?.proc || c.state !== 'working') return
+  stopping.add(tab)
+  agentFor(c.project)
+    .claudeSend(c.proc, { type: 'control_request', request_id: `mono-${++requests}`, request: { subtype: 'interrupt' } })
+    .catch(() => {})
+}
+
+/** Ends a chat's `claude` process; the session stays saved and can be picked up again. */
+export function stop(tab: string) {
+  const c = chats.get(tab)
+  if (!c?.proc) return
+  stopping.add(tab)
+  agentFor(c.project).claudeStop(c.proc).catch(() => {})
+}
+
+function release(tab: string) {
+  const c = chats.get(tab)
+  if (c?.proc) agentFor(c.project).claudeStop(c.proc).catch(() => {})
+  chats.delete(tab)
+  tools.delete(tab)
+  stopping.delete(tab)
+  changed()
+}
+
+// A chat goes with its tab: a closed tab, or a preview that another one replaced.
+S.subscribe(() => {
+  if (!chats.size) return
+  const open = new Set(S.get().projects.flatMap((p) => p.tabs.map((t) => t.id)))
+  for (const tab of chats.keys()) if (!open.has(tab)) release(tab)
+})

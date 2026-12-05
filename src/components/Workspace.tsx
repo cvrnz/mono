@@ -5,6 +5,8 @@ import { disconnect, newProject, reconnect } from '../lib/connection'
 import { shortcut } from '../lib/commands'
 import { basename } from '../lib/paths'
 import * as S from '../lib/store'
+import ChatPane from './ChatPane'
+import ClaudeSide from './ClaudeSide'
 import CommandPalette from './CommandPalette'
 import RunPane from './RunPane'
 import RunView from './RunView'
@@ -55,6 +57,12 @@ function tabLabel(tab: S.Tab): string {
       return 'Run'
     case 'database':
       return 'Database'
+    case 'claude':
+      return 'Claude'
+    case 'chat': {
+      const title = tab.title ?? 'New chat'
+      return title.length > 30 ? title.slice(0, 29) + '…' : title
+    }
     case 'sql':
       return tab.conn ? `SQL: ${tab.conn}` : 'SQL'
     case 'output':
@@ -181,6 +189,7 @@ function tabTitle(t: S.Tab, icon: boolean): string | undefined {
   if (t.kind === 'file' && t.path) return t.path + preview
   if (t.kind === 'diff') return `${t.repo}/${t.change.path}${preview}`
   if (t.kind === 'commit') return `${t.hash.slice(0, 10)}  ${t.subject}${preview}`
+  if (t.kind === 'chat' && t.title) return t.title + preview
   return icon ? tabLabel(t) : undefined
 }
 
@@ -307,6 +316,8 @@ function content(tab: S.Tab, active: boolean, centered: boolean): ReactNode {
       return <SqlPane tab={tab} active={active} />
     case 'output':
       return <RunView key={tab.run} id={tab.run} tabId={tab.id} active={active} />
+    case 'chat':
+      return <ChatPane tab={tab} active={active} />
     default:
       return null
   }
@@ -324,6 +335,8 @@ function sideContent(tab: S.Tab, shown: boolean): ReactNode {
       return <RunPane tab={tab} active={shown} />
     case 'database':
       return <SqlSide id={tab.id} active={shown} />
+    case 'claude':
+      return <ClaudeSide tab={tab} active={shown} />
     default:
       return null
   }

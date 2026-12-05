@@ -63,6 +63,8 @@ export type SavedTab = (
   | { kind: 'run' }
   | { kind: 'database' }
   | { kind: 'sql'; conn?: string; text?: string }
+  | { kind: 'claude' }
+  | { kind: 'chat'; session: string; title?: string; preview?: boolean }
 ) & { splits?: { dir: Splits['dir']; count: number }; shells?: SavedShell[] }
 
 /** A terminal pane of a saved tab (the tab's own first if it's a terminal, then its splits), and where its output is kept. */
@@ -131,11 +133,14 @@ export type SearchKind = 'files' | 'text'
 export type SearchTab = TabBase & { kind: 'search'; ask?: { kind: SearchKind; text: string; n: number } }
 export type RunTab = TabBase & { kind: 'run' }
 export type DatabaseTab = TabBase & { kind: 'database' }
+export type ClaudeTab = TabBase & { kind: 'claude' }
+/** A Claude Code conversation: `session` is set once Claude has started it (or it was opened from the list). */
+export type ChatTab = TabBase & { kind: 'chat'; session?: string; title?: string }
 /** What a run printed, shown read-only. */
 export type OutputTab = TabBase & { kind: 'output'; run: string }
-export type Tab = FileTab | DiffTab | CommitTab | TerminalTab | ScmTab | WelcomeTab | ExplorerTab | SqlTab | SearchTab | RunTab | DatabaseTab | OutputTab
+export type Tab = FileTab | DiffTab | CommitTab | TerminalTab | ScmTab | WelcomeTab | ExplorerTab | SqlTab | SearchTab | RunTab | DatabaseTab | OutputTab | ClaudeTab | ChatTab
 
-export const fixedKinds = ['explorer', 'scm', 'run', 'search', 'database'] as const
+export const fixedKinds = ['explorer', 'scm', 'run', 'search', 'database', 'claude'] as const
 export type FixedKind = (typeof fixedKinds)[number]
 
 export function isFixed(t: Tab): boolean {

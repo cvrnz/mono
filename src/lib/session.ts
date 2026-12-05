@@ -39,6 +39,8 @@ function saveTabOnly(t: S.Tab): S.SavedTab | null {
       return { kind: 'sql', conn: t.conn, text: t.text, splits }
     case 'output':
       return null
+    case 'chat':
+      return t.session ? { kind: 'chat', session: t.session, title: t.title, preview: t.preview || undefined } : null
     default:
       return { kind: t.kind, splits }
   }
@@ -90,6 +92,8 @@ function openTabOnly(t: S.SavedTab): S.Tab {
       return { id, kind: 'terminal', cwd: t.cwd, splits }
     case 'sql':
       return { id, kind: 'sql', conn: t.conn, text: t.text, splits }
+    case 'chat':
+      return { id, kind: 'chat', session: t.session, title: t.title, preview: t.preview }
     default:
       return { id, kind: t.kind, splits }
   }

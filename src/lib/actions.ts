@@ -233,6 +233,18 @@ export function openSearch(kind: S.SearchKind, text = '') {
 }
 
 export const toggleDatabase = () => toggleFixed('database')
+export const toggleClaude = () => toggleFixed('claude')
+
+/** Opens a Claude Code session in a tab (the one it's already in, if any). */
+export function openChat(session: string, title: string, opts: OpenOptions = {}) {
+  const existing = S.get().tabs.find((t) => t.kind === 'chat' && t.session === session)
+  show({ id: S.newId(), kind: 'chat', session, title, preview: opts.preview }, existing, opts)
+}
+
+/** Starts a new conversation with Claude Code in this project's folder. */
+export function newChat() {
+  show({ id: S.newId(), kind: 'chat' }, undefined, {})
+}
 
 /** Opens a query tab on a saved connection (the one already open, unless `fresh`) and passes it a request. */
 export function openQuery(conn: string, request?: sql.Request, fresh = false) {

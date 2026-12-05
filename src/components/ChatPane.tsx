@@ -1,0 +1,244 @@
+import DOMPurify from 'dompurify'
+import { marked } from 'marked'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import * as A from '../lib/actions'
+import { copyText } from '../lib/bridge'
+import * as C from '../lib/claude'
+import { toast } from '../lib/dialogs'
+import { useHints } from '../lib/hints'
+import { register } from '../lib/panes'
+import { basename, isAbsolute, isInside, join, normalize } from '../lib/paths'
+import * as S from '../lib/store'
+
+const PAGE = 150
+const none: C.Item[] = []
+const external = /^[a-z][a-z0-9+.-]*:/i
+
+function relative(path: string, root: string): string {
+  return isInside(path, root) && path !== root ? path.slice(root.length + 1) : path
+}
+
+function Markdown({ text, root }: { text: string; root: string }) {
+  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text, { gfm: true, async: false }), { FORBID_TAGS: ['form', 'img'] }), [text])
+  const onClick = (e: React.MouseEvent) => {
+    const href = (e.target as Element).closest('a')?.getAttribute('href')
+    if (!href) return
+    e.preventDefault()
+    if (external.test(href)) {
+      copyText(href)
+      toast(`Copied the link: ${href}`)
+    } else {
+      const [file, line] = decodeURIComponent(href).split(/[#:](?=L?\d)/)
+      A.openFile(normalize(isAbsolute(file) ? file : join(root, file)), Number(line?.replace('L', '')) || undefined)
+    }
+  }
+  return <div className="markdown chat-md" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+}
+
+/** What a tool call is about, in a few words: its command, file or pattern. */
+function toolSummary(t: C.Tool, root: string): { what: string; file?: string } {
+  const i = t.input ?? {}
+  const file = i.file_path ?? i.notebook_path
+  if (typeof file === 'string') return { what: relative(file, root), file }
+  const first = [i.command, i.pattern, i.url, i.query, i.description, i.prompt, i.skill].find((v) => typeof v === 'string')
+  return { what: first ? String(first).split('\n')[0] : '' }
+}
+
+function editLines(i: any): string | null {
+  const edits: { old_string?: string; new_string?: string }[] = Array.isArray(i.edits) ? i.edits : i.old_string !== undefined ? [i] : []
+  if (!edits.length) return null
+  return edits
+    .map((e) => [...(e.old_string ?? '').split('\n').map((l) => `- ${l}`), ...(e.new_string ?? '').split('\n').map((l) => `+ ${l}`)].join('\n'))
+    .join('\n⋯\n')
+}
+
+function Diff({ text }: { text: string }) {
+  return (
+    <pre className="chat-pre">
+      {text.split('\n').map((l, i) => (
+        <div key={i} className={l.startsWith('+ ') ? 'git-add-line' : l.startsWith('- ') ? 'git-del-line' : ''}>
+          {l || ' '}
+        </div>
+      ))}
+    </pre>
+  )
+}
+
+function ToolCard({ tool, root }: { tool: C.Tool; root: string }) {
+  const [open, setOpen] = useState(false)
+  const { what, file } = toolSummary(tool, root)
+  const i = tool.input ?? {}
+  const diff = open ? editLines(i) : null
+  const state = tool.result === undefined ? 'pending' : tool.error ? 'failed' : 'done'
+  return (
+    <div className={`chat-tool ${state} ${open ? 'open' : ''}`}>
+      <div className="chat-tool-head" onClick={() => setOpen(!open)}>
+        <span className="chat-chev">{open ? '▾' : '▸'}</span>
+        <span className="chat-tool-name">{tool.name}</span>
+        <span
+          className={`chat-tool-what ${file ? 'link' : ''}`}
+          onClick={(e) => {
+            if (!file) return
+            e.stopPropagation()
+            A.openFile(file, Number(i.offset) || undefined)
+          }}
+        >
+          {what}
+        </span>
+        {state === 'pending' && <span className="run-dot running" />}
+        {state === 'failed' && <span className="chat-tool-err">failed</span>}
+      </div>
+      {open && (
+        <div className="chat-tool-body">
+          {diff ? (
+            <Diff text={diff} />
+          ) : typeof i.content === 'string' ? (
+            <pre className="chat-pre">{i.content}</pre>
+          ) : (
+            <pre className="chat-pre">{typeof i.command === 'string' ? i.command : JSON.stringify(i, null, 2)}</pre>
+          )}
+          {tool.result !== undefined && tool.result.trim() !== '' && <pre className={`chat-pre chat-result ${tool.error ? 'error' : ''}`}>{tool.result}</pre>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const ItemView = memo(function ItemView({ item, root }: { item: C.Item; root: string }) {
+  switch (item.kind) {
+    case 'user':
+      return <div className="chat-user">{item.text}</div>
+    case 'text':
+      return <Markdown text={item.text} root={root} />
+    case 'tool':
+      return <ToolCard tool={item} root={root} />
+    case 'note':
+      return <div className={`chat-note ${item.error ? 'error' : ''}`}>{item.text}</div>
+  }
+})
+
+function Elapsed({ since }: { since?: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const s = since ? Math.max(0, Math.round((now - since) / 1000)) : 0
+  return <>{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</>
+}
+
+/** A conversation with Claude Code, drawn with the interface font instead of in a terminal. */
+export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: boolean }) {
+  const project = S.useProjectId()
+  const root = S.useProject((p) => (S.isConnected(p.conn) ? p.conn.hello.root : '/'))
+  const chat = C.useChat(tab.id)
+  const [text, setText] = useState('')
+  const [shown, setShown] = useState(PAGE)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+
+  useEffect(() => C.ensure(tab.id, project, tab.session), [tab.id, project, tab.session])
+  useEffect(() => register(tab.id, { focus: () => input.current?.focus() }), [tab.id])
+  useEffect(() => {
+    if (active) requestAnimationFrame(() => input.current?.focus())
+  }, [active])
+
+  const items = chat?.items ?? none
+  const working = chat?.state === 'working'
+
+  // Stays at the bottom as Claude writes, unless scrolled up to read.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (el && pinned.current) el.scrollTop = el.scrollHeight
+  }, [items, chat?.draft, chat?.state])
+
+  useLayoutEffect(() => {
+    const el = input.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 300)}px`
+  }, [text])
+
+  useHints(tab.id, working ? ['Enter send (queued)', '⇧Enter new line', 'Esc stop'] : ['Enter send', '⇧Enter new line'])
+
+  const send = () => {
+    if (!text.trim()) return
+    A.keepTab(tab.id)
+    if (!tab.title) S.updateTab(tab.id, { title: text.trim().split('\n')[0].slice(0, 40) })
+    pinned.current = true
+    C.send(tab.id, text)
+    setText('')
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      send()
+    } else if (e.key === 'Escape' && working) {
+      e.preventDefault()
+      C.interrupt(tab.id)
+    }
+  }
+
+  const hidden = Math.max(0, items.length - shown)
+  return (
+    <div className="chat">
+      <div
+        className="chat-scroll"
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+        }}
+      >
+        <div className="chat-column">
+          {hidden > 0 && (
+            <div className="chat-more">
+              <span className="run-btn" onClick={() => setShown(shown + PAGE)}>
+                Show {Math.min(hidden, PAGE)} earlier of {hidden}
+              </span>
+            </div>
+          )}
+          {chat?.state === 'loading' && <div className="chat-note">Reading the session…</div>}
+          {!items.length && chat?.state === 'idle' && <div className="chat-empty">Claude Code in {basename(root) || root}</div>}
+          {items.slice(hidden).map((item, i) => (
+            <ItemView key={hidden + i} item={item} root={root} />
+          ))}
+          {chat?.draft && <Markdown text={chat.draft} root={root} />}
+          {working && (
+            <div className="chat-working">
+              <span className="run-dot running" />
+              Working… <Elapsed since={chat?.started} />
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="chat-compose">
+        <div className="chat-column chat-box">
+          <textarea
+            ref={input}
+            value={text}
+            rows={1}
+            spellCheck={false}
+            placeholder={working ? 'Claude is working. Type to queue a message' : chat?.session ? 'Reply to Claude' : 'Ask Claude'}
+            onChange={(e) => {
+              setText(e.target.value)
+              if (tab.preview) A.keepTab(tab.id)
+            }}
+            onKeyDown={onKeyDown}
+          />
+          {working ? (
+            <span className="run-btn" title="Stop (Esc)" onMouseDown={(e) => (e.preventDefault(), C.interrupt(tab.id))}>
+              Stop
+            </span>
+          ) : (
+            <span className={`run-btn primary ${text.trim() ? '' : 'dim'}`} title="Send (Enter)" onMouseDown={(e) => (e.preventDefault(), send())}>
+              Send
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
