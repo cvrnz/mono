@@ -7,6 +7,7 @@ import { copyText, errorText } from '../lib/bridge'
 import * as C from '../lib/claude'
 import { toast } from '../lib/dialogs'
 import { useHints } from '../lib/hints'
+import { charWidth } from '../lib/metrics'
 import { register } from '../lib/panes'
 import { basename, isAbsolute, isInside, join, normalize } from '../lib/paths'
 import * as S from '../lib/store'
@@ -144,6 +145,8 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
   const project = S.useProjectId()
   const root = S.useProject((p) => (S.isConnected(p.conn) ? p.conn.hello.root : '/'))
   const chat = C.useChat(tab.id)
+  // As wide as a centered file, so switching tabs doesn't move the text.
+  const width = S.useStore((s) => Math.ceil(s.settings.maxColumns * charWidth(s.settings.fontFamily, s.settings.fontSize)) + 12)
   const [text, setText] = useState('')
   const [shown, setShown] = useState(PAGE)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -272,7 +275,7 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
 
   const hidden = Math.max(0, items.length - shown)
   return (
-    <div className={`chat ${dropping ? 'dropping' : ''}`} ref={box}>
+    <div className={`chat ${dropping ? 'dropping' : ''}`} ref={box} style={{ '--w': `${width}px` } as React.CSSProperties}>
       <div
         className="chat-scroll"
         ref={scroller}

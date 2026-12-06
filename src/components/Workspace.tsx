@@ -1,5 +1,5 @@
 import { Button } from '@heroui/react'
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import * as A from '../lib/actions'
 import { disconnect, newProject, reconnect } from '../lib/connection'
 import { shortcut } from '../lib/commands'
@@ -367,6 +367,17 @@ function Sidebar() {
   const width = useSideWidth('sidebar')
   const ref = useRef<HTMLDivElement>(null)
   const open = Boolean(kind && connected)
+  // Centered files, terminals and chats stay centered in the window, not in what the sidebar leaves.
+  useLayoutEffect(() => {
+    const el = ref.current
+    const main = el?.parentElement
+    if (!el || !main) return
+    const set = () => main.style.setProperty('--side-width', `${el.offsetWidth}px`)
+    set()
+    const observer = new ResizeObserver(set)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [open])
   return (
     <>
       <div className={`sidebar ${open ? '' : 'hidden'}`} ref={ref} style={sideStyle(width)}>
@@ -402,7 +413,7 @@ function ProjectPanes({ project, current }: { project: S.Project; current: boole
             key={id}
             data-tab={tab.id}
             data-pane={id}
-            className={`pane ${shown ? '' : 'hidden'} ${tab.splits ? 'split-' + tab.splits.dir : ''}`}
+            className={`pane ${shown ? '' : 'hidden'} ${tab.splits ? 'split-' + tab.splits.dir : 'solo'}`}
             style={paneStyle(i, ids.length, tab.splits?.dir)}
             onMouseDownCapture={() => A.focusPane(tab.id, id)}
             onFocusCapture={() => A.focusPane(tab.id, id)}

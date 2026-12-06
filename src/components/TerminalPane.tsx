@@ -263,7 +263,7 @@ export default function TerminalPane({ id, tabId, cwd, active, centered }: Props
 
   const width = Math.ceil(maxColumns * charWidth(fontFamily, fontSize) + charWidth(fontFamily, fontSize))
   return (
-    <div className={`pane-inner ${centered ? 'centered' : ''}`} style={centered ? { maxWidth: width } : undefined}>
+    <div className={`pane-inner ${centered ? 'centered' : ''}`} style={centered ? ({ '--w': `${width}px` } as React.CSSProperties) : undefined}>
       <div ref={host} className="term-host" />
       {finding && <TermFind term={termRef} search={searchRef} onClose={() => setFinding(false)} />}
       {prompt && (
