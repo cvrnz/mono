@@ -255,11 +255,10 @@ export const commands: Command[] = [
   {
     name: 'Claude',
     desc: 'Show or hide the Claude sidebar, with your Claude Code sessions for this folder',
-    keys: 'Mod+`',
     aliases: ['ClaudeCode', 'Sessions', 'Chats'],
     run: () => A.toggleClaude(),
   },
-  { name: 'NewChat', desc: 'Start a new conversation with Claude Code', aliases: ['NewClaude', 'NewSession'], run: () => A.newChat() },
+  { name: 'NewChat', desc: 'Start a new conversation with Claude Code', keys: 'Mod+`', aliases: ['NewClaude', 'NewSession'], run: () => A.newChat() },
   { name: 'Run', desc: 'Show or hide the Run sidebar, with your run configurations', keys: 'Mod+R', aliases: ['RunConfigurations', 'Tasks'], run: () => A.toggleRun() },
   { name: 'Terminal', desc: 'Terminal in new tab', keys: 'Mod+T', aliases: ['terminal', 'term'], run: () => A.openTerminal() },
   { name: 'Split', desc: 'Terminal in horizontal split', keys: 'Mod+\\', aliases: ['split', 'sp'], run: () => A.splitTerminal('below') },
