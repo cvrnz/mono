@@ -2315,6 +2315,53 @@ kbd:last-of-type {
   flex: none;
   padding: 8px 0 14px;
 }
+.chat.dropping .chat-box textarea {
+  border-color: var(--blue);
+  border-style: dashed;
+}
+.chat-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chat-user .chat-images {
+  margin-bottom: 8px;
+}
+.chat-images img {
+  display: block;
+  max-height: 160px;
+  max-width: 100%;
+  border-radius: var(--r);
+}
+.chat-attached {
+  margin-bottom: 8px;
+}
+.chat-image {
+  position: relative;
+}
+.chat-attached img {
+  height: 64px;
+  max-height: none;
+  width: auto;
+  border: 1px solid var(--border);
+}
+.chat-image-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  cursor: pointer;
+}
+.chat-image-x:hover {
+  background: var(--hover);
+}
 .chat-box {
   display: flex;
   align-items: flex-end;

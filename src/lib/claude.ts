@@ -4,7 +4,9 @@ import { errorText } from './bridge'
 import * as S from './store'
 
 export type Tool = { kind: 'tool'; id: string; name: string; input: any; result?: string; error?: boolean }
-export type Item = { kind: 'user'; text: string } | { kind: 'text'; text: string } | Tool | { kind: 'note'; text: string; error?: boolean }
+/** A picture sent with a message: base64 bytes and their media type. */
+export type Image = { type: string; data: string }
+export type Item = { kind: 'user'; text: string; images?: string[] } | { kind: 'text'; text: string } | Tool | { kind: 'note'; text: string; error?: boolean }
 
 /** `loading` reads a saved session; `working` is waiting on Claude's reply. */
 export type ChatState = 'loading' | 'idle' | 'working'
@@ -230,11 +232,18 @@ export function ensure(tab: string, project: string, session?: string) {
     .catch((err) => update(tab, (c) => ({ state: c.state === 'loading' ? 'idle' : c.state, items: [{ kind: 'note', text: errorText(err), error: true }, ...c.items] })))
 }
 
-export async function send(tab: string, text: string) {
+export async function send(tab: string, text: string, images: Image[] = []) {
   const c = chats.get(tab)
   const root = c && rootOf(c.project)
-  if (!c || !root || !text.trim()) return
-  update(tab, (c) => ({ items: [...c.items, { kind: 'user', text }], state: 'working', draft: '', started: Date.now() }))
+  if (!c || !root || (!text.trim() && !images.length)) return
+  const urls = images.map((i) => `data:${i.type};base64,${i.data}`)
+  update(tab, (c) => ({ items: [...c.items, { kind: 'user', text, images: urls.length ? urls : undefined }], state: 'working', draft: '', started: Date.now() }))
+  const content = images.length
+    ? [
+        ...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.type, data: i.data } })),
+        ...(text.trim() ? [{ type: 'text', text }] : []),
+      ]
+    : text
   const agent = agentFor(c.project)
   try {
     let proc = c.proc
@@ -244,7 +253,7 @@ export async function send(tab: string, text: string) {
       update(tab, { proc })
       await agent.claudeStart(proc, root, c.session)
     }
-    await agent.claudeSend(proc, { type: 'user', message: { role: 'user', content: text } })
+    await agent.claudeSend(proc, { type: 'user', message: { role: 'user', content } })
   } catch (err) {
     update(tab, (c) => ({ state: 'idle', proc: undefined, items: [...c.items, { kind: 'note', text: errorText(err), error: true }] }))
   }
@@ -284,3 +293,54 @@ S.subscribe(() => {
   const open = new Set(S.get().projects.flatMap((p) => p.tabs.map((t) => t.id)))
   for (const tab of chats.keys()) if (!open.has(tab)) release(tab)
 })
+
+const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', tiff: 'image/tiff', tif: 'image/tiff', bmp: 'image/bmp' }
+
+/** The media type of an image file, judged by its name, or null for other files. */
+export function imageType(path: string): string | null {
+  return IMAGE_TYPES[path.split('.').pop()?.toLowerCase() ?? ''] ?? null
+}
+
+const SENDABLE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+/** Longest side Claude Code itself sends; bigger pictures are scaled down to it. */
+const MAX_SIDE = 2000
+/** The API takes images up to 5 MB of base64, which is 3.75 MB of bytes. */
+const MAX_BYTES = 3.7 * 1024 * 1024
+
+async function base64(blob: Blob): Promise<string> {
+  const url = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(blob)
+  })
+  return url.slice(url.indexOf(',') + 1)
+}
+
+/** Makes a picture (pasted, or read from a dropped file) small enough to send, as PNG or JPEG. */
+export async function toImage(blob: Blob): Promise<Image> {
+  const bitmap = await createImageBitmap(blob)
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+  if (scale === 1 && SENDABLE.has(blob.type) && blob.size <= MAX_BYTES) {
+    bitmap.close()
+    return { type: blob.type, data: await base64(blob) }
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const encode = (type: string, quality?: number) =>
+    new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't read the image"))), type, quality))
+  let out = await encode('image/png')
+  if (out.size > MAX_BYTES) out = await encode('image/jpeg', 0.85)
+  return { type: out.type, data: await base64(out) }
+}
+
+/** Reads an image file from the project's computer, ready to send. */
+export async function imageFile(project: string, path: string): Promise<Image> {
+  const r = await agentFor(project).readBytes(path)
+  if (r.tooLarge) throw new Error(`${path} is too large`)
+  const bytes = Uint8Array.from(atob(r.data), (ch) => ch.charCodeAt(0))
+  return toImage(new Blob([bytes], { type: imageType(path) ?? 'application/octet-stream' }))
+}

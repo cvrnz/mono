@@ -1,8 +1,9 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as A from '../lib/actions'
-import { copyText } from '../lib/bridge'
+import { copyText, errorText } from '../lib/bridge'
 import * as C from '../lib/claude'
 import { toast } from '../lib/dialogs'
 import { useHints } from '../lib/hints'
@@ -107,7 +108,18 @@ function ToolCard({ tool, root }: { tool: C.Tool; root: string }) {
 const ItemView = memo(function ItemView({ item, root }: { item: C.Item; root: string }) {
   switch (item.kind) {
     case 'user':
-      return <div className="chat-user">{item.text}</div>
+      return (
+        <div className="chat-user">
+          {item.images && (
+            <div className="chat-images">
+              {item.images.map((url, i) => (
+                <img key={i} src={url} alt="" />
+              ))}
+            </div>
+          )}
+          {item.text}
+        </div>
+      )
     case 'text':
       return <Markdown text={item.text} root={root} />
     case 'tool':
@@ -137,9 +149,77 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
   const input = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const box = useRef<HTMLDivElement>(null)
+  const [images, setImages] = useState<C.Image[]>([])
+  const [dropping, setDropping] = useState(false)
+
+  /** Types text at the caret, with a space on either side when it touches a word. */
+  const insert = (s: string) => {
+    const el = input.current
+    if (!el) return
+    const at = el.selectionStart ?? el.value.length
+    const end = el.selectionEnd ?? at
+    const before = el.value.slice(0, at)
+    const after = el.value.slice(end)
+    const piece = (before && !/\s$/.test(before) ? ' ' : '') + s + (after && !/^\s/.test(after) ? ' ' : '')
+    setText(before + piece + after)
+    if (tab.preview) A.keepTab(tab.id)
+    el.focus()
+    requestAnimationFrame(() => el.setSelectionRange(at + piece.length, at + piece.length))
+  }
+
+  const attach = (pending: Promise<C.Image>[]) => {
+    if (tab.preview) A.keepTab(tab.id)
+    for (const p of pending)
+      p.then((img) => setImages((all) => [...all, img])).catch((err) => toast(`Couldn't add the image: ${errorText(err)}`, 'error'))
+  }
+
+  /** Paths dropped in: pictures are attached, anything else is typed as its path. */
+  const dropIn = (paths: string[], files: boolean) => {
+    const pics = files ? paths.filter((p) => C.imageType(p)) : []
+    if (pics.length) attach(pics.map((p) => C.imageFile(project, p)))
+    const rest = paths.filter((p) => !pics.includes(p))
+    if (rest.length) insert(rest.map((p) => relative(p, root)).join(' '))
+    else input.current?.focus()
+  }
+  const latest = useRef(dropIn)
+  useLayoutEffect(() => {
+    latest.current = dropIn
+  })
 
   useEffect(() => C.ensure(tab.id, project, tab.session), [tab.id, project, tab.session])
-  useEffect(() => register(tab.id, { focus: () => input.current?.focus() }), [tab.id])
+  useEffect(() => register(tab.id, { focus: () => input.current?.focus(), drop: (paths) => latest.current(paths, false) }), [tab.id])
+
+  // Files dragged in from Finder (a screenshot's thumbnail, say).
+  useEffect(() => {
+    let webview
+    try {
+      webview = getCurrentWebview()
+    } catch {
+      return
+    }
+    let off: (() => void) | undefined
+    let live = true
+    const over = (q: { x: number; y: number }) => {
+      const el = box.current
+      const hit = document.elementFromPoint(q.x / devicePixelRatio, q.y / devicePixelRatio)
+      return Boolean(el && hit && el.contains(hit))
+    }
+    webview
+      .onDragDropEvent(({ payload: p }) => {
+        if (p.type === 'leave') return setDropping(false)
+        const inside = over(p.position)
+        if (p.type !== 'drop') return setDropping(inside)
+        setDropping(false)
+        if (inside && p.paths.length) latest.current(p.paths, true)
+      })
+      .then((f) => (live ? (off = f) : f()))
+      .catch(() => {})
+    return () => {
+      live = false
+      off?.()
+    }
+  }, [])
   useEffect(() => {
     if (active) requestAnimationFrame(() => input.current?.focus())
   }, [active])
@@ -162,13 +242,22 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
 
   useHints(tab.id, working ? ['Enter send (queued)', '⇧Enter new line', 'Esc stop'] : ['Enter send', '⇧Enter new line'])
 
+  const ready = Boolean(text.trim() || images.length)
   const send = () => {
-    if (!text.trim()) return
+    if (!ready) return
     A.keepTab(tab.id)
-    if (!tab.title) S.updateTab(tab.id, { title: text.trim().split('\n')[0].slice(0, 40) })
+    if (!tab.title) S.updateTab(tab.id, { title: text.trim().split('\n')[0].slice(0, 40) || 'Image' })
     pinned.current = true
-    C.send(tab.id, text)
+    C.send(tab.id, text, images)
     setText('')
+    setImages([])
+  }
+
+  const onPaste = (e: React.ClipboardEvent) => {
+    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+    if (!files.length) return
+    e.preventDefault()
+    attach(files.map(C.toImage))
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -183,7 +272,7 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
 
   const hidden = Math.max(0, items.length - shown)
   return (
-    <div className="chat">
+    <div className={`chat ${dropping ? 'dropping' : ''}`} ref={box}>
       <div
         className="chat-scroll"
         ref={scroller}
@@ -215,6 +304,18 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
         </div>
       </div>
       <div className="chat-compose">
+        {images.length > 0 && (
+          <div className="chat-column chat-images chat-attached">
+            {images.map((img, i) => (
+              <span key={i} className="chat-image">
+                <img src={`data:${img.type};base64,${img.data}`} alt="" />
+                <span className="chat-image-x" title="Remove" onMouseDown={(e) => (e.preventDefault(), setImages((all) => all.filter((_, j) => j !== i)))}>
+                  ×
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="chat-column chat-box">
           <textarea
             ref={input}
@@ -227,13 +328,14 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
               if (tab.preview) A.keepTab(tab.id)
             }}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
           />
           {working ? (
             <span className="run-btn" title="Stop (Esc)" onMouseDown={(e) => (e.preventDefault(), C.interrupt(tab.id))}>
               Stop
             </span>
           ) : (
-            <span className={`run-btn primary ${text.trim() ? '' : 'dim'}`} title="Send (Enter)" onMouseDown={(e) => (e.preventDefault(), send())}>
+            <span className={`run-btn primary ${ready ? '' : 'dim'}`} title="Send (Enter)" onMouseDown={(e) => (e.preventDefault(), send())}>
               Send
             </span>
           )}
