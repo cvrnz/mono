@@ -102,6 +102,9 @@ fn search_and_source_control_in_a_repo() {
     let mut names: Vec<String> = serde_json::from_value(files["files"].clone()).unwrap();
     names.sort();
     assert_eq!(names, [".gitignore", "one.txt", "two.txt"]);
+    let listed = s.call("fs.list", json!({ "path": repo })).unwrap();
+    let ignored: Vec<&str> = listed.as_array().unwrap().iter().filter(|e| e["ignored"] == true).map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(ignored, ["ignored.txt"]);
     let grep = s.call("fs.grep", json!({ "root": repo, "query": "needle" })).unwrap();
     let found: Vec<(String, u64, u64)> = grep["matches"]
         .as_array()

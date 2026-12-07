@@ -70,6 +70,7 @@ pub struct Entry {
     dir: bool,
     link: bool,
     size: u64,
+    ignored: bool,
 }
 
 pub fn list(a: PathArgs) -> Result<Vec<Entry>, String> {
@@ -85,11 +86,29 @@ pub fn list(a: PathArgs) -> Result<Vec<Entry>, String> {
             if link {
                 is_dir = fs::metadata(&full).is_ok_and(|m| m.is_dir());
             }
-            Entry { name: item.file_name().to_string_lossy().into_owned(), dir: is_dir, link, size: meta.map_or(0, |m| m.len()) }
+            Entry { name: item.file_name().to_string_lossy().into_owned(), dir: is_dir, link, size: meta.map_or(0, |m| m.len()), ignored: false }
         })
         .collect();
+    let ignored = ignored_names(&dir, out.iter().map(|e| e.name.as_str()));
+    for e in &mut out {
+        e.ignored = ignored.contains(&e.name);
+    }
     out.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(out)
+}
+
+/// Which of `names` (entries of `dir`) git ignores. Tracked files never count, as in git status.
+/// Empty outside a repository.
+fn ignored_names<'a>(dir: &Path, names: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
+    let names: Vec<&str> = names.filter(|n| *n != ".git").collect();
+    let mut out = std::collections::HashSet::new();
+    for chunk in names.chunks(1000) {
+        let mut args = vec!["-c", "core.quotePath=false", "check-ignore", "--"];
+        args.extend_from_slice(chunk);
+        let r = crate::scm::git(dir, true, &args);
+        out.extend(r.text().lines().filter(|n| !n.is_empty()).map(str::to_string));
+    }
+    out
 }
 
 #[derive(Deserialize)]

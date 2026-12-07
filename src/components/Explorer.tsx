@@ -14,7 +14,7 @@ import { useHints } from '../lib/hints'
 
 const neverShow = new Set(['.git', '.DS_Store'])
 
-type Node = { path: string; name: string; dir: boolean; link: boolean; depth: number }
+type Node = { path: string; name: string; dir: boolean; link: boolean; ignored?: boolean; depth: number }
 
 type Props = { tab: S.ExplorerTab; active: boolean }
 type Move = { from: string; to: string }
@@ -163,7 +163,7 @@ function Tree({ tab, active, root, home }: Props & { root: string; home: string 
     const walk = (dir: string, depth: number) => {
       for (const e of children.get(dir) ?? []) {
         const path = join(dir, e.name)
-        out.push({ path, name: e.name, dir: e.dir, link: e.link, depth })
+        out.push({ path, name: e.name, dir: e.dir, link: e.link, ignored: e.ignored, depth })
         if (e.dir && expanded.has(path)) walk(path, depth + 1)
       }
     }
@@ -693,7 +693,7 @@ function Tree({ tab, active, root, home }: Props & { root: string; home: string 
               >
                 {n.dir ? <Chevron open={expanded.has(n.path)} /> : <span className="chev" />}
                 <FileIcon n={n} open={expanded.has(n.path)} />
-                <span className={`name ${n.dir ? 'dir' : changed.has(n.path) ? `st-${changed.get(n.path)}` : n.link ? 'link' : ''}`}>{n.name}</span>
+                <span className={`name ${n.dir ? 'dir' : changed.has(n.path) ? `st-${changed.get(n.path)}` : n.link ? 'link' : ''} ${n.ignored ? 'ignored' : ''}`}>{n.name}</span>
                 {n.link && <span className="dim"> →</span>}
                 {n.dir
                   ? (changedDirs.has(n.path) || changed.has(n.path)) && <span className="st-M" title="Has uncommitted changes"> •</span>

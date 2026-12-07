@@ -8,7 +8,7 @@ async function call<T>(conn: string, method: string, params: unknown = {}): Prom
 }
 
 export type Hello = { hostname: string; user: string; home: string; root: string; shell: string }
-export type Entry = { name: string; dir: boolean; link: boolean; size: number }
+export type Entry = { name: string; dir: boolean; link: boolean; size: number; ignored?: boolean }
 export type ReadResult = { content: string; binary: boolean; tooLarge: boolean; size: number }
 export type Change = { status: string; path: string; old?: string }
 export type SyncAction = { label: string; verb: string; done: string; dim?: boolean }
