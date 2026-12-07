@@ -7,13 +7,16 @@ import {
   languageIds,
   light,
 } from 'material-icon-theme/dist/material-icons.json'
+import monoTheme from 'mono-icons/themes/mono.json'
 import { useSyncExternalStore } from 'react'
 import { languageFor } from './monaco'
 import { currentTheme } from './settings'
 import * as S from './store'
 
-export type IconPack = 'material' | 'vscode' | 'catppuccin'
+export type IconPack = 'material' | 'vscode' | 'catppuccin' | 'mono' | 'mono-tinted'
 export const iconPacks: { id: IconPack; name: string; desc: string }[] = [
+  { id: 'mono', name: 'Mono', desc: 'Mono Icons, same-size tiles' },
+  { id: 'mono-tinted', name: 'MonoTinted', desc: 'Mono Icons, outlined tiles' },
   { id: 'material', name: 'Material', desc: 'Material Icon Theme' },
   { id: 'vscode', name: 'VSCodeIcons', desc: 'vscode-icons, the colorful set' },
   { id: 'catppuccin', name: 'Catppuccin', desc: 'Soft pastel icons' },
@@ -21,7 +24,41 @@ export const iconPacks: { id: IconPack; name: string; desc: string }[] = [
 
 // `no-inline` keeps every SVG a separate asset, so only the icons on screen get loaded.
 const materialUrls = import.meta.glob<string>('/node_modules/material-icon-theme/icons/*.svg', { eager: true, query: '?no-inline', import: 'default' })
-const byName = new Map(Object.entries(materialUrls).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, -4), url]))
+const fileStem = (path: string) => path.slice(path.lastIndexOf('/') + 1, -4)
+const byName = new Map(Object.entries(materialUrls).map(([path, url]) => [fileStem(path), url]))
+
+const monoUrls = {
+  mono: import.meta.glob<string>('/node_modules/mono-icons/icons/filled/*.svg', { eager: true, query: '?no-inline', import: 'default' }),
+  'mono-tinted': import.meta.glob<string>('/node_modules/mono-icons/icons/tinted/*.svg', { eager: true, query: '?no-inline', import: 'default' }),
+}
+const monoByName = {
+  mono: new Map(Object.entries(monoUrls.mono).map(([path, url]) => [fileStem(path), url])),
+  'mono-tinted': new Map(Object.entries(monoUrls['mono-tinted']).map(([path, url]) => [fileStem(path), url])),
+}
+const monoMaps = monoTheme as unknown as {
+  iconDefinitions: Record<string, { iconPath: string }>
+  file: string
+  folder: string
+  fileNames: Names
+  fileExtensions: Names
+  languageIds: Names
+}
+
+// Every folder gets the theme's one folder icon, open or closed.
+function monoIcon(pack: 'mono' | 'mono-tinted', name: string, path: string, dir: boolean): string | undefined {
+  const t = monoMaps
+  const lower = name.toLowerCase()
+  let id: string | undefined
+  if (dir) id = t.folder
+  else {
+    id = t.fileNames[lower]
+    const parts = lower.split('.')
+    for (let i = 1; !id && i < parts.length; i++) id = t.fileExtensions[parts.slice(i).join('.')]
+    id ??= t.languageIds[languageFor(path)] ?? t.file
+  }
+  const def = t.iconDefinitions[id] ?? t.iconDefinitions[t.file]
+  return monoByName[pack].get(fileStem(def.iconPath))
+}
 
 type Names = Record<string, string>
 const lower = (m: Names) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k.toLowerCase(), v]))
@@ -43,7 +80,7 @@ let version = 0
 const listeners = new Set<() => void>()
 
 function load(pack: IconPack): void {
-  if (pack === 'material' || loading.has(pack)) return
+  if (pack === 'material' || pack === 'mono' || pack === 'mono-tinted' || loading.has(pack)) return
   const job =
     pack === 'vscode'
       ? Promise.all([import('@iconify-json/vscode-icons/icons.json'), import('vscode-icons-js')]).then(([j, v]) => ({
@@ -142,6 +179,7 @@ const cache = new Map<string, string>()
 
 export function iconFor(name: string, path: string, dir: boolean, open: boolean): string | undefined {
   const pack = (S.get().previewIcons ?? S.get().settings.iconPack ?? 'material') as IconPack
+  if (pack === 'mono' || pack === 'mono-tinted') return monoIcon(pack, name, path, dir)
   const l = loaded.get(pack)
   if (pack !== 'material' && l) return packIcon(pack, l, name, path, dir, open)
   if (dir) return byName.get(open ? folderExpanded : folder)

@@ -35,7 +35,7 @@ export type Settings = {
   sideWidths?: { sidebar?: number }
   sidebar?: FixedKind | 'none'
   tabIcons?: boolean
-  iconPack?: 'material' | 'vscode' | 'catppuccin'
+  iconPack?: 'material' | 'vscode' | 'catppuccin' | 'mono' | 'mono-tinted'
   /** Run configurations, by project (see runs.ts targetKey). */
   runConfigs?: Record<string, RunConfig[]>
   wordWrap?: boolean

@@ -29,6 +29,7 @@
     "material-icon-theme": "^5.40.0",
     "monaco-editor": "^0.57.0",
     "monaco-vim": "^0.4.4",
+    "mono-icons": "github:cvrnz/mono-icons",
     "pptx-preview": "1.0.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
