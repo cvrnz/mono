@@ -797,12 +797,16 @@ kbd:last-of-type {
   inset: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
   justify-content: center;
   outline: none;
   font-family: var(--mono);
   white-space: pre;
   overflow: hidden;
+  /* Centered in the window rather than the pane, like .pane-inner.centered: the padding is the
+     sidebar's width on a .solo pane, and `safe` puts content that doesn't fit just right of the
+     sidebar instead of under it. */
+  padding-right: calc(var(--shift, 0px) * 2);
+  align-items: safe center;
 }
 .welcome .art {
   display: flex;
