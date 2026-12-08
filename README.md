@@ -70,6 +70,8 @@ you open come after them, past a divider; drag those tabs to reorder them. They 
 `TabIcons` switches them to names (`"tabIcons": false` in the settings file).
 `TabsAtBottom` moves the open tabs to a bar along the bottom of the window; the sidebar tabs
 stay at the top (`"tabsAtBottom": true`).
+With the sidebar hidden, the projects and the sidebar tabs at the top give way to one button
+that shows the sidebar again (as ⌘B does).
 
 Scrollbars appear only while something scrolls, is dragged by its scrollbar, or has the pointer at its
 edge, and take no room beside the text. `Glass` turns on frosted glass: the window shows the blurred

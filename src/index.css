@@ -152,6 +152,11 @@ button:disabled,
   flex: 1;
   min-width: 0;
 }
+.sidebar-open {
+  flex: none;
+  height: var(--bar);
+  margin-right: 8px;
+}
 .bottombar {
   flex: none;
   padding: 6px var(--edge);

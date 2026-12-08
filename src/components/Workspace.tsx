@@ -14,6 +14,7 @@ import ConnectScreen from './ConnectScreen'
 import CommitPane from './CommitPane'
 import DiffPane from './DiffPane'
 import Hints from './Hints'
+import Icon from './Icon'
 import EditorPane from './EditorPane'
 import ViewerPane from './ViewerPane'
 import { viewerFor } from '../lib/viewers'
@@ -418,11 +419,32 @@ export default function Workspace() {
   const connected = S.useStore((s) => S.isConnected(s.conn))
   const hints = S.useStore((s) => s.settings.hints !== false)
   const bottom = S.useStore((s) => !!s.settings.tabsAtBottom)
+  // With the sidebar hidden, the projects and sidebar tabs give way to one button that brings it back.
+  const side = S.useStore((s) => !!S.sidebar(s))
   return (
     <div className="workspace">
       <div className="topbar" onMouseDown={windowDrag} onContextMenu={windowMenu}>
-        <ProjectBar />
-        <TabBar only={bottom ? 'fixed' : undefined} />
+        {side ? (
+          <>
+            <ProjectBar />
+            <TabBar only={bottom ? 'fixed' : undefined} />
+          </>
+        ) : (
+          <>
+            <div
+              className={`tab icon sidebar-open ${noDrag}`}
+              title={`Show the sidebar${shortcut('Sidebar') ? ` (${shortcut('Sidebar')})` : ''}`}
+              onMouseDown={(e) => {
+                if (e.button !== 0) return
+                e.preventDefault()
+                A.toggleSidebar()
+              }}
+            >
+              <Icon name="sidebar" className="tab-icon" />
+            </div>
+            {!bottom && <TabBar only="open" />}
+          </>
+        )}
       </div>
       <div className="tabbar-spacer" />
       <div className="main">
