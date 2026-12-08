@@ -152,6 +152,7 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
   const input = useRef<HTMLTextAreaElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const held = useRef(false)
   const box = useRef<HTMLDivElement>(null)
   const [images, setImages] = useState<C.Image[]>([])
   const [dropping, setDropping] = useState(false)
@@ -230,11 +231,32 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
   const items = chat?.items ?? none
   const working = chat?.state === 'working'
 
-  // Stays at the bottom as Claude writes, unless scrolled up to read.
+  // Stays at the bottom as Claude writes, unless scrolled up to read. Only the user unpins it (wheel or
+  // trackpad up, dragging the scrollbar, keys); content growing after a scroll mustn't look like scrolling up.
   useLayoutEffect(() => {
     const el = scroller.current
     if (el && pinned.current) el.scrollTop = el.scrollHeight
   }, [items, chat?.draft, chat?.state])
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const stick = () => {
+      if (pinned.current) el.scrollTop = el.scrollHeight
+    }
+    // Markdown, code and images can grow after React has drawn them, and the box shrinks as the input grows.
+    const ro = new ResizeObserver(stick)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    const down = () => (held.current = true)
+    const up = () => (held.current = false)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+    }
+  }, [])
 
   useLayoutEffect(() => {
     const el = input.current
@@ -281,7 +303,14 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
         ref={scroller}
         onScroll={(e) => {
           const el = e.currentTarget
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) pinned.current = true
+          else if (held.current) pinned.current = false
+        }}
+        onWheel={(e) => {
+          if (e.deltaY < 0) pinned.current = false
+        }}
+        onKeyDown={(e) => {
+          if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)) pinned.current = false
         }}
       >
         <div className="chat-column">
