@@ -68,6 +68,8 @@ prompt for those too). Tab completes the highlighted command.
 Every project's first tabs are Explorer, Git, Run, Search and SQL, which can't be closed; the tabs
 you open come after them, past a divider; drag those tabs to reorder them. They show as icons;
 `TabIcons` switches them to names (`"tabIcons": false` in the settings file).
+`TabsAtBottom` moves the open tabs to a bar along the bottom of the window; the sidebar tabs
+stay at the top (`"tabsAtBottom": true`).
 
 Scrollbars appear only while something scrolls, is dragged by its scrollbar, or has the pointer at its
 edge, and take no room beside the text. `Glass` turns on frosted glass: the window shows the blurred

@@ -51,6 +51,8 @@ export type Settings = {
   trustedFolders?: string[]
   /** Show the row of keys for the focused pane at the bottom of the window (default on). */
   hints?: boolean
+  /** Put the open tabs in a bar along the bottom of the window; the sidebar tabs stay at the top. */
+  tabsAtBottom?: boolean
   /** Names given to Claude Code sessions in Mono, by session id. */
   chatNames?: Record<string, string>
 }

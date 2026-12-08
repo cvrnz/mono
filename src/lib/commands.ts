@@ -195,6 +195,16 @@ export const commands: Command[] = [
     },
   },
   {
+    name: 'TabsAtBottom',
+    desc: 'Show the open tabs along the bottom of the window or at the top',
+    aliases: ['ToggleTabsPosition', 'BottomTabs', 'TabsAtTop', 'MoveTabs'],
+    run: () => {
+      const bottom = !S.get().settings.tabsAtBottom
+      updateSettings({ tabsAtBottom: bottom || undefined })
+      toast(bottom ? 'Tabs at the bottom' : 'Tabs at the top')
+    },
+  },
+  {
     name: 'TabIcons',
     desc: 'Show the Explorer, Git, Run, Search, SQL and Claude tabs as icons or as text',
     aliases: ['ToggleTabIcons'],

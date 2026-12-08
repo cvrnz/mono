@@ -193,8 +193,10 @@ function tabTitle(t: S.Tab, icon: boolean): string | undefined {
   return icon ? tabLabel(t) : undefined
 }
 
-function TabBar() {
-  const tabs = S.useStore((s) => s.tabs)
+/** The tab bar: every tab, or only the sidebar ones (`fixed`) or only the open ones (`open`) when the open tabs sit at the bottom. */
+function TabBar({ only }: { only?: 'fixed' | 'open' }) {
+  const all = S.useStore((s) => s.tabs)
+  const tabs = only ? all.filter((t) => S.isFixed(t) === (only === 'fixed')) : all
   S.useStore((s) => s.settings.chatNames) // chat tabs show these names
   const dragging = S.useStore((s) => s.dragging)
   const active = S.useStore((s) => s.active)
@@ -206,7 +208,7 @@ function TabBar() {
       {tabs.map((t, i) => {
         const fixed = S.isFixed(t)
         const icon = icons && fixed
-        const lastFixed = fixed && !(tabs[i + 1] && S.isFixed(tabs[i + 1]))
+        const lastFixed = fixed && only !== 'fixed' && !(tabs[i + 1] && S.isFixed(tabs[i + 1]))
         return (
           <Fragment key={t.id}>
             <div
@@ -415,17 +417,23 @@ export default function Workspace() {
   const palette = S.useStore((s) => s.palette)
   const connected = S.useStore((s) => S.isConnected(s.conn))
   const hints = S.useStore((s) => s.settings.hints !== false)
+  const bottom = S.useStore((s) => !!s.settings.tabsAtBottom)
   return (
     <div className="workspace">
       <div className="topbar" onMouseDown={windowDrag} onContextMenu={windowMenu}>
         <ProjectBar />
-        <TabBar />
+        <TabBar only={bottom ? 'fixed' : undefined} />
       </div>
       <div className="tabbar-spacer" />
       <div className="main">
         <Sidebar />
         <Panes />
       </div>
+      {bottom && (
+        <div className="bottombar">
+          <TabBar only="open" />
+        </div>
+      )}
       {connected && hints && <HintsBar />}
       <LostBanner />
       {connected && palette && <CommandPalette mode={palette.mode} initial={palette.text ?? ''} />}
