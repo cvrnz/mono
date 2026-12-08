@@ -47,6 +47,7 @@ when you connect it to the same place. This is saved as `session` in the setting
 
 The Explorer, Git, Search and SQL tabs show a line of hints at the bottom: the keys for the part that
 has the focus (the sidebar, the query, the results, ...) and how to move to the next part.
+`Hints` hides or shows that line (`"hints": false` in the settings file).
 Their sidebars can be resized by dragging the line beside them (double-click it for the default
 width); the widths are kept as `sideWidths` in the settings file.
 

@@ -184,6 +184,16 @@ export const commands: Command[] = [
     },
   },
   {
+    name: 'Hints',
+    desc: 'Show or hide the row of keys at the bottom of the window',
+    aliases: ['ToggleHints', 'HintsBar', 'KeyHints'],
+    run: () => {
+      const hints = S.get().settings.hints === false
+      updateSettings({ hints: hints ? undefined : false })
+      toast(hints ? 'Hints on' : 'Hints off')
+    },
+  },
+  {
     name: 'TabIcons',
     desc: 'Show the Explorer, Git, Run, Search, SQL and Claude tabs as icons or as text',
     aliases: ['ToggleTabIcons'],

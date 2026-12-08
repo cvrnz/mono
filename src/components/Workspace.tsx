@@ -413,6 +413,7 @@ function Panes() {
 export default function Workspace() {
   const palette = S.useStore((s) => s.palette)
   const connected = S.useStore((s) => S.isConnected(s.conn))
+  const hints = S.useStore((s) => s.settings.hints !== false)
   return (
     <div className="workspace">
       <div className="topbar" onMouseDown={windowDrag} onContextMenu={windowMenu}>
@@ -424,7 +425,7 @@ export default function Workspace() {
         <Sidebar />
         <Panes />
       </div>
-      {connected && <HintsBar />}
+      {connected && hints && <HintsBar />}
       <LostBanner />
       {connected && palette && <CommandPalette mode={palette.mode} initial={palette.text ?? ''} />}
     </div>

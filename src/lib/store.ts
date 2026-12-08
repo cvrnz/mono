@@ -49,6 +49,8 @@ export type Settings = {
   session?: SavedSession
   /** Folders git may run in (see trust.ts), as `local:/path`. */
   trustedFolders?: string[]
+  /** Show the row of keys for the focused pane at the bottom of the window (default on). */
+  hints?: boolean
 }
 
 export type SavedTab = (
