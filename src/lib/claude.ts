@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { agentFor, onAgent, type ClaudeSession } from './agent'
 import { errorText } from './bridge'
+import { prompt } from './dialogs'
+import { updateSettings } from './settings'
 import * as S from './store'
 
 export type Tool = { kind: 'tool'; id: string; name: string; input: any; result?: string; error?: boolean }
@@ -144,7 +146,9 @@ function onLine(tab: string, line: any) {
       if (line.subtype === 'init' && line.session_id && line.session_id !== c.session) {
         turns++
         update(tab, { session: line.session_id })
-        S.updateTab(tab, { session: line.session_id })
+        const t = S.get().tabs.find((x) => x.id === tab)
+        S.updateTab(tab, { session: line.session_id, name: undefined })
+        if (t?.kind === 'chat' && t.name) nameSession(line.session_id, t.name)
       } else if (line.subtype === 'compact_boundary') update(tab, (c) => add(c, line, true))
       return
     case 'stream_event': {
@@ -343,4 +347,26 @@ export async function imageFile(project: string, path: string): Promise<Image> {
   if (r.tooLarge) throw new Error(`${path} is too large`)
   const bytes = Uint8Array.from(atob(r.data), (ch) => ch.charCodeAt(0))
   return toImage(new Blob([bytes], { type: imageType(path) ?? 'application/octet-stream' }))
+}
+
+function nameSession(session: string, name: string) {
+  const chatNames = { ...S.get().settings.chatNames }
+  if (name) chatNames[session] = name
+  else delete chatNames[session]
+  void updateSettings({ chatNames: Object.keys(chatNames).length ? chatNames : undefined })
+}
+
+/** Names a chat (a tab, or a session with no tab open); an empty name goes back to Claude's. */
+export function rename(target: { tab?: string; session?: string }, name: string) {
+  const tab = S.get().tabs.find((t): t is S.ChatTab => t.kind === 'chat' && (t.id === target.tab || (!!target.session && t.session === target.session)))
+  const session = target.session ?? tab?.session
+  const clean = name.trim()
+  if (session) nameSession(session, clean)
+  else if (tab) S.updateTab(tab.id, { name: clean || undefined })
+}
+
+/** Asks for a chat's new name, starting from what it's called now. */
+export async function askRename(target: { tab?: string; session?: string }, current = '') {
+  const name = await prompt('Rename chat', current, "Leave it empty to go back to Claude's name for it")
+  if (name !== null) rename(target, name)
 }

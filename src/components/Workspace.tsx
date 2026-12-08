@@ -60,7 +60,7 @@ function tabLabel(tab: S.Tab): string {
     case 'claude':
       return 'Claude'
     case 'chat': {
-      const title = tab.title ?? 'New chat'
+      const title = S.chatName(tab) ?? 'New chat'
       return title.length > 30 ? title.slice(0, 29) + '…' : title
     }
     case 'sql':
@@ -189,12 +189,13 @@ function tabTitle(t: S.Tab, icon: boolean): string | undefined {
   if (t.kind === 'file' && t.path) return t.path + preview
   if (t.kind === 'diff') return `${t.repo}/${t.change.path}${preview}`
   if (t.kind === 'commit') return `${t.hash.slice(0, 10)}  ${t.subject}${preview}`
-  if (t.kind === 'chat' && t.title) return t.title + preview
+  if (t.kind === 'chat' && S.chatName(t)) return S.chatName(t) + preview
   return icon ? tabLabel(t) : undefined
 }
 
 function TabBar() {
   const tabs = S.useStore((s) => s.tabs)
+  S.useStore((s) => s.settings.chatNames) // chat tabs show these names
   const dragging = S.useStore((s) => s.dragging)
   const active = S.useStore((s) => s.active)
   const side = S.useStore((s) => S.sidebar(s))

@@ -1,4 +1,5 @@
 import * as A from './actions'
+import * as C from './claude'
 import { errorText } from './bridge'
 import { changeDirectory, disconnect, newProject, reconnect } from './connection'
 import { errorLog, prompt, toast } from './dialogs'
@@ -267,6 +268,21 @@ export const commands: Command[] = [
     desc: 'Show or hide the Claude sidebar, with your Claude Code sessions for this folder',
     aliases: ['ClaudeCode', 'Sessions', 'Chats'],
     run: () => A.toggleClaude(),
+  },
+  {
+    name: 'RenameChat',
+    desc: 'Give the open Claude chat a name of your own (empty goes back to Claude\'s)',
+    aliases: ['NameChat', 'RenameSession'],
+    run: (args) => {
+      const s = S.get()
+      const tab = s.tabs.find((t) => t.id === s.active)
+      if (tab?.kind !== 'chat') {
+        toast('Open a Claude chat to rename it')
+        return
+      }
+      if (args.trim()) C.rename({ tab: tab.id }, args)
+      else void C.askRename({ tab: tab.id }, S.chatName(tab) ?? '')
+    },
   },
   { name: 'NewChat', desc: 'Start a new conversation with Claude Code', keys: 'Mod+`', aliases: ['NewClaude', 'NewSession'], run: () => A.newChat() },
   { name: 'Run', desc: 'Show or hide the Run sidebar, with your run configurations', keys: 'Mod+R', aliases: ['RunConfigurations', 'Tasks'], run: () => A.toggleRun() },

@@ -29,6 +29,7 @@ export default function ClaudeSide({ tab, active }: { tab: S.ClaudeTab; active: 
   const project = S.useProjectId()
   const root = S.useProject((p) => (S.isConnected(p.conn) ? p.conn.hello.root : null))
   const tabs = S.useProject((p) => p.tabs)
+  const names = S.useStore((s) => s.settings.chatNames)
   const viewing = S.useStore((s) => {
     const t = s.tabs.find((x) => x.id === s.active)
     return t?.kind === 'chat' ? t.id : null
@@ -79,7 +80,7 @@ export default function ClaudeSide({ tab, active }: { tab: S.ClaudeTab; active: 
   const known = new Set(list?.map((x) => x.id))
   const rows: Row[] = [
     { kind: 'new' },
-    ...chatTabs.filter((t) => !t.session || !known.has(t.session)).map((t): Row => ({ kind: 'chat', tab: t.id, title: t.title ?? 'New chat', live: C.chatOf(t.id) })),
+    ...chatTabs.filter((t) => !t.session || !known.has(t.session)).map((t): Row => ({ kind: 'chat', tab: t.id, title: S.chatName(t) ?? 'New chat', live: C.chatOf(t.id) })),
     ...(list ?? []).map((session): Row => {
       const t = tabOf(session.id)
       return { kind: 'session', session, live: t && C.chatOf(t.id) }
@@ -106,6 +107,8 @@ export default function ClaudeSide({ tab, active }: { tab: S.ClaudeTab; active: 
     else if (k === ' ') open(row, { preview: true, focus: false })
     else if (k === 'n' || k === 'a') A.newChat()
     else if (k === 's' && row?.kind !== 'new' && row?.live?.proc) C.stop(row.live.tab)
+    else if (k === 'r' && row?.kind === 'chat') void C.askRename({ tab: row.tab }, row.title === 'New chat' ? '' : row.title)
+    else if (k === 'r' && row?.kind === 'session') void C.askRename({ session: row.session.id }, names?.[row.session.id] ?? row.session.title)
     else return
     e.preventDefault()
     e.stopPropagation()
@@ -115,7 +118,7 @@ export default function ClaudeSide({ tab, active }: { tab: S.ClaudeTab; active: 
     side.current?.querySelector('.row.selected')?.scrollIntoView({ block: 'nearest' })
   }, [at])
 
-  useHints(tab.id, ['j/k move', 'Enter open', 'Space preview', 'n new chat', ...(row?.kind !== 'new' && row?.live?.proc ? ['s stop'] : [])])
+  useHints(tab.id, ['j/k move', 'Enter open', 'Space preview', 'n new chat', ...(row?.kind === 'chat' || row?.kind === 'session' ? ['r rename'] : []), ...(row?.kind !== 'new' && row?.live?.proc ? ['s stop'] : [])])
 
   const select = (i: number) => () => setCursor(i)
 
@@ -140,7 +143,7 @@ export default function ClaudeSide({ tab, active }: { tab: S.ClaudeTab; active: 
               )
             }
             const id = r.kind === 'chat' ? r.tab : r.session.id
-            const title = r.kind === 'chat' ? r.title : r.session.title
+            const title = r.kind === 'chat' ? r.title : (names?.[r.session.id] ?? r.session.title)
             const tabId = r.kind === 'chat' ? r.tab : tabOf(r.session.id)?.id
             return (
               <div

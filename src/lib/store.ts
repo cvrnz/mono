@@ -51,6 +51,8 @@ export type Settings = {
   trustedFolders?: string[]
   /** Show the row of keys for the focused pane at the bottom of the window (default on). */
   hints?: boolean
+  /** Names given to Claude Code sessions in Mono, by session id. */
+  chatNames?: Record<string, string>
 }
 
 export type SavedTab = (
@@ -137,7 +139,13 @@ export type RunTab = TabBase & { kind: 'run' }
 export type DatabaseTab = TabBase & { kind: 'database' }
 export type ClaudeTab = TabBase & { kind: 'claude' }
 /** A Claude Code conversation: `session` is set once Claude has started it (or it was opened from the list). */
-export type ChatTab = TabBase & { kind: 'chat'; session?: string; title?: string }
+/** `name` is what the user called a chat before it had a session; after, the name lives in settings.chatNames. */
+export type ChatTab = TabBase & { kind: 'chat'; session?: string; title?: string; name?: string }
+
+/** What a chat is called: the user's name for it, else Claude's, else undefined for a new one. */
+export function chatName(t: ChatTab, s: State = state): string | undefined {
+  return (t.session && s.settings.chatNames?.[t.session]) || t.name || t.title
+}
 /** What a run printed, shown read-only. */
 export type OutputTab = TabBase & { kind: 'output'; run: string }
 export type Tab = FileTab | DiffTab | CommitTab | TerminalTab | ScmTab | WelcomeTab | ExplorerTab | SqlTab | SearchTab | RunTab | DatabaseTab | OutputTab | ClaudeTab | ChatTab
