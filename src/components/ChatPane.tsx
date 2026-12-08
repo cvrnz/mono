@@ -258,12 +258,32 @@ export default function ChatPane({ tab, active }: { tab: S.ChatTab; active: bool
     }
   }, [])
 
-  useLayoutEffect(() => {
+  // The input grows with its text, up to 300 px. One line keeps its natural height (no inline height), so it
+  // follows the font even if that changes after the measure: a height taken at startup, before the settings'
+  // font or the font file arrived, left the input squashed. Measured again on show, resize and font load.
+  const fitInput = () => {
     const el = input.current
     if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 300)}px`
-  }, [text])
+    el.style.height = ''
+    if (el.scrollHeight <= el.clientHeight + 1) return
+    const cs = getComputedStyle(el)
+    const extra = cs.boxSizing === 'border-box' ? el.offsetHeight - el.clientHeight : -parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+    el.style.height = `${Math.min(el.scrollHeight + extra, 300)}px`
+  }
+  const fitLatest = useRef(fitInput)
+  useLayoutEffect(() => {
+    fitLatest.current = fitInput
+  })
+  useLayoutEffect(() => fitLatest.current(), [text, active])
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const fit = () => fitLatest.current()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    void document.fonts?.ready.then(fit)
+    return () => ro.disconnect()
+  }, [])
 
   useHints(tab.id, working ? ['Enter send (queued)', '⇧Enter new line', 'Esc stop'] : ['Enter send', '⇧Enter new line'])
 
