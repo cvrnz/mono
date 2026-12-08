@@ -87,17 +87,7 @@ export default function CommitPane({ tab, active }: { tab: S.CommitTab; active: 
 
   useEffect(() => {
     if (active && !sidebarFocused()) requestAnimationFrame(() => editorRef.current?.focus())
-    if (active) S.setPaneStatus(tab.id, { mode: 'normal', items: [tab.hash.slice(0, 10)] })
-  }, [active, tab.id, tab.hash])
-  useEffect(
-    () => () =>
-      S.set((s) => {
-        const status = { ...s.status }
-        delete status[tab.id]
-        return { status }
-      }),
-    [tab.id],
-  )
+  }, [active])
 
   return (
     <div className="pane-inner">

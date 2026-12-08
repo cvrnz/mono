@@ -8,7 +8,7 @@ import { closePane, closeTab } from '../lib/actions'
 import { copyText, errorText, pasteText } from '../lib/bridge'
 import { charWidth } from '../lib/metrics'
 import { register } from '../lib/panes'
-import { basename, shellQuote } from '../lib/paths'
+import { shellQuote } from '../lib/paths'
 import { currentTheme } from '../lib/settings'
 import * as S from '../lib/store'
 import { fitTerminal, keepOutput, openShell, takeRestored, type Shell } from '../lib/terminals'
@@ -65,12 +65,7 @@ export default function TerminalPane({ id, tabId, cwd, active, centered }: Props
     let state: 'starting' | 'running' | 'exited' | 'dead' = 'starting'
     const proj = () => S.project(project)
     let session = proj()?.session ?? 0
-    let title = ''
-    let shellName = ''
     let disposed = false
-
-    const status = () =>
-      S.setPaneStatus(id, { mode: vim.mode, items: [title && !title.startsWith('term://') ? title : shellName] })
 
     const doFit = () => {
       const el = host.current
@@ -115,9 +110,7 @@ export default function TerminalPane({ id, tabId, cwd, active, centered }: Props
           return
         }
         shell = sh
-        shellName = basename(sh.shell)
         state = 'running'
-        status()
       } catch (err) {
         state = 'dead'
         term.write(`\r\n\x1b[31mCouldn't start a shell: ${errorText(err)}\x1b[0m\r\n\x1b[2m[Press any key to try again]\x1b[0m`)
@@ -157,7 +150,6 @@ export default function TerminalPane({ id, tabId, cwd, active, centered }: Props
       send: (data) => {
         if (!onKey()) shell?.write(data)
       },
-      changed: () => status(),
       prompt: (back) => setPrompt({ back }),
     })
     vimRef.current = vim
@@ -172,10 +164,6 @@ export default function TerminalPane({ id, tabId, cwd, active, centered }: Props
         shell?.writeBinary(data)
       }),
       term.onResize(({ cols, rows }) => shell?.resize(cols, rows)),
-      term.onTitleChange((t) => {
-        title = t
-        status()
-      }),
       term.onSelectionChange(() => {
         if (vim.mode === 'terminal' && term.hasSelection()) copyText(term.getSelection())
       }),
@@ -234,13 +222,11 @@ export default function TerminalPane({ id, tabId, cwd, active, centered }: Props
       term.dispose()
       termRef.current = null
       S.set((s) => {
-        const status = { ...s.status }
-        delete status[id]
         const procs = { ...s.procs }
         delete procs[id]
         const cwds = { ...s.cwds }
         delete cwds[id]
-        return { status, procs, cwds }
+        return { procs, cwds }
       })
     }
   }, [id, project, startCwd])

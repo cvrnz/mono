@@ -11,20 +11,6 @@ import { columnName, readWorkbook, type Sheet } from '../lib/xlsx'
 
 type Props = { tab: S.FileTab; active: boolean }
 
-function useStatus(id: string, items: string[]) {
-  const key = items.join('\n')
-  useEffect(() => S.setPaneStatus(id, { items: key ? key.split('\n') : [] }), [id, key])
-  useEffect(
-    () => () =>
-      S.set((s) => {
-        const status = { ...s.status }
-        delete status[id]
-        return { status }
-      }),
-    [id],
-  )
-}
-
 function useFocus(id: string, active: boolean, el: React.RefObject<HTMLElement | null>, ready: boolean) {
   useEffect(() => register(id, { focus: () => el.current?.focus() }), [id, el])
   useEffect(() => {
@@ -35,7 +21,7 @@ function useFocus(id: string, active: boolean, el: React.RefObject<HTMLElement |
 /** Opens a file that isn't text in a read-only viewer. */
 export default function ViewerPane({ tab, active }: Props) {
   const project = S.useProjectId()
-  const [data, setData] = useState<{ bytes: Uint8Array<ArrayBuffer>; size: number } | null>(null)
+  const [data, setData] = useState<{ bytes: Uint8Array<ArrayBuffer> } | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const path = tab.path!
   const kind = viewerFor(path)
@@ -47,7 +33,7 @@ export default function ViewerPane({ tab, active }: Props) {
       .then((r) => {
         if (!live) return
         if (r.tooLarge) setNote(`${basename(path)} is too large to show (${sizeText(r.size)}).`)
-        else setData({ bytes: bytesOf(r.data), size: r.size })
+        else setData({ bytes: bytesOf(r.data) })
       })
       .catch((err) => live && setNote(errorText(err)))
     return () => {
@@ -56,7 +42,7 @@ export default function ViewerPane({ tab, active }: Props) {
   }, [project, path])
 
   if (note || !data) return <NoteView id={tab.id} active={active} text={note ?? `Opening ${basename(path)}…`} />
-  if (kind === 'image') return <BytesImage tab={tab} active={active} bytes={data.bytes} size={data.size} />
+  if (kind === 'image') return <BytesImage tab={tab} active={active} bytes={data.bytes} />
   if (kind === 'sheet') return <SheetView tab={tab} active={active} bytes={data.bytes} />
   return <SlidesView tab={tab} active={active} bytes={data.bytes} />
 }
@@ -64,7 +50,6 @@ export default function ViewerPane({ tab, active }: Props) {
 function NoteView({ id, active, text }: { id: string; active: boolean; text: string }) {
   const el = useRef<HTMLDivElement>(null)
   useFocus(id, active, el, true)
-  useStatus(id, [])
   return (
     <div className="editor-note" tabIndex={0} ref={el}>
       {text}
@@ -72,16 +57,16 @@ function NoteView({ id, active, text }: { id: string; active: boolean; text: str
   )
 }
 
-function BytesImage({ tab, active, bytes, size }: Props & { bytes: Uint8Array<ArrayBuffer>; size: number }) {
+function BytesImage({ tab, active, bytes }: Props & { bytes: Uint8Array<ArrayBuffer> }) {
   const blob = useMemo(() => new Blob([bytes], { type: imageType(tab.path!) }), [bytes, tab.path])
   const url = useBlobUrl(blob)
-  return url ? <ImageView id={tab.id} active={active} url={url} size={size} /> : null
+  return url ? <ImageView id={tab.id} active={active} url={url} /> : null
 }
 
 const clampZoom = (z: number) => Math.min(32, Math.max(0.02, z))
 
 /** An image that fits the pane, zoomed with +, -, 0 and 1, the buttons, or ⌘/pinch and scroll. */
-export function ImageView({ id, active, url, size, status = true, vector = false }: { id: string; active: boolean; url: string; size?: number; status?: boolean; vector?: boolean }) {
+export function ImageView({ id, active, url, vector = false }: { id: string; active: boolean; url: string; vector?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
   const [room, setRoom] = useState({ w: 0, h: 0 })
@@ -138,8 +123,6 @@ export function ImageView({ id, active, url, size, status = true, vector = false
   })
 
   useFocus(id, active, box, true)
-  const items = natural ? [`${natural.w} × ${natural.h}`, ...(size !== undefined ? [sizeText(size)] : []), `${Math.round(scale * 100)}%`] : []
-  useStatus(status ? id : `${id}:image`, status ? items : [])
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -227,8 +210,6 @@ function SheetGrid({ tab, active, sheets }: Props & { sheets: Sheet[] }) {
   }
 
   useFocus(tab.id, active, box, true)
-  const value = sheet.rows[cell.r]?.[cell.c]
-  useStatus(tab.id, [`${columnName(cell.c)}${cell.r + 1}${value ? `: ${value.length > 60 ? value.slice(0, 60) + '…' : value}` : ''}`, `${sheet.rows.length.toLocaleString()} rows`, sheet.name])
 
   const first = Math.min(Math.max(0, Math.floor(view.top / ROW) - 10), Math.max(0, rowCount - 1))
   const last = Math.min(rowCount, Math.ceil((view.top + view.height) / ROW) + 10)
@@ -399,7 +380,6 @@ function SlidesView({ tab, active, bytes }: Props & { bytes: Uint8Array<ArrayBuf
   }, [bytes])
 
   useFocus(tab.id, active, box, true)
-  useStatus(tab.id, state.count !== undefined ? [`${state.count} slides`] : [])
 
   return (
     <div className="slides-view" ref={box} tabIndex={0}>

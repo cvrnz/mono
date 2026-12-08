@@ -6,7 +6,7 @@ import { errorText } from '../lib/bridge'
 import { shortcut } from '../lib/commands'
 import { toast } from '../lib/dialogs'
 import { charWidth } from '../lib/metrics'
-import { languageFor, languageName, monaco } from '../lib/monaco'
+import { languageFor, monaco } from '../lib/monaco'
 import { register } from '../lib/panes'
 import { basename } from '../lib/paths'
 import * as S from '../lib/store'
@@ -16,17 +16,11 @@ import Preview from './Preview'
 
 type Props = { tab: S.FileTab; active: boolean; centered: boolean }
 
-function modeOf(ev: { mode: string; subMode?: string }) {
-  if (ev.mode === 'visual') return ev.subMode === 'linewise' ? 'visual-line' : ev.subMode === 'blockwise' ? 'visual-block' : 'visual'
-  return ev.mode
-}
-
 export default function EditorPane({ tab, active, centered }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const vimNode = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const vimRef = useRef<VimAdapterInstance | null>(null)
-  const modeRef = useRef('normal')
   const savedVersion = useRef(0)
   const pathRef = useRef(tab.path)
   const [opened] = useState(() => ({ path: tab.path, text: tab.text, line: tab.line, col: tab.col, len: tab.len }))
@@ -79,32 +73,6 @@ export default function EditorPane({ tab, active, centered }: Props) {
     })
     editorRef.current = editor
 
-    const status = () => {
-      const model = editor.getModel()
-      if (!model) return
-      const pos = editor.getPosition() ?? { lineNumber: 1, column: 1 }
-      let position = `Ln ${pos.lineNumber}, Col ${pos.column}`
-      const sel = editor.getSelection()
-      if (sel && !sel.isEmpty()) {
-        const lines = sel.endLineNumber - sel.startLineNumber + 1
-        position += lines === 1 ? ` (${model.getValueInRange(sel).length} selected)` : ` (${lines} lines selected)`
-      }
-      const opts = model.getOptions()
-      const markers = monaco.editor.getModelMarkers({ resource: model.uri })
-      S.setPaneStatus(tab.id, {
-        mode: S.get().settings.vim ? modeRef.current : 'insert',
-        errors: markers.filter((m) => m.severity === monaco.MarkerSeverity.Error).length,
-        warnings: markers.filter((m) => m.severity === monaco.MarkerSeverity.Warning).length,
-        items: [
-          position,
-          opts.insertSpaces ? `Spaces: ${opts.indentSize}` : `Tab Size: ${opts.tabSize}`,
-          'UTF-8',
-          model.getEOL() === '\r\n' ? 'CRLF' : 'LF',
-          languageName(model.getLanguageId(), pathRef.current),
-        ],
-      })
-    }
-
     const goTo = (line: number, col = 0, len = 0) => {
       const end = S.get().settings.vim ? 0 : len
       editor.setSelection(new monaco.Range(line, col + 1, line, col + 1 + end))
@@ -126,11 +94,9 @@ export default function EditorPane({ tab, active, centered }: Props) {
         const dirty = model.getAlternativeVersionId() !== savedVersion.current
         const t = S.project(project)?.tabs.find((x) => x.id === tab.id)
         if (t?.kind === 'file' && (t.dirty !== dirty || (dirty && t.preview))) S.updateTab(tab.id, dirty ? { dirty, preview: false } : { dirty })
-        status()
       })
       if (opened.line) goTo(opened.line, opened.col, opened.len)
       setLoaded(true)
-      status()
     }
 
     if (opened.path) {
@@ -150,15 +116,6 @@ export default function EditorPane({ tab, active, centered }: Props) {
     } else {
       attach(opened.text ?? '')
     }
-
-    const subs = [
-      editor.onDidChangeCursorSelection(status),
-      editor.onDidFocusEditorText(status),
-      monaco.editor.onDidChangeMarkers((uris) => {
-        const m = editor.getModel()
-        if (m && uris.some((u) => u.toString() === m.uri.toString())) status()
-      }),
-    ]
 
     const save = async (as = false, to?: string): Promise<boolean> => {
       const model = editor.getModel()
@@ -184,7 +141,6 @@ export default function EditorPane({ tab, active, centered }: Props) {
         monaco.editor.setModelLanguage(model, languageFor(path, model.getLineContent(1)))
       }
       S.updateTab(tab.id, { path, dirty: model.getAlternativeVersionId() !== version })
-      status()
       return true
     }
 
@@ -203,17 +159,11 @@ export default function EditorPane({ tab, active, centered }: Props) {
       disposed = true
       clearTimeout(textTimer.current)
       unregister()
-      subs.forEach((s) => s.dispose())
       vimRef.current?.dispose()
       vimRef.current = null
       const model = editor.getModel()
       editor.dispose()
       model?.dispose()
-      S.set((s) => {
-        const status = { ...s.status }
-        delete status[tab.id]
-        return { status }
-      })
     }
   }, [tab.id, opened, project])
 
@@ -228,30 +178,17 @@ export default function EditorPane({ tab, active, centered }: Props) {
   useEffect(() => {
     const editor = editorRef.current
     if (!editor || !loaded) return
-    if (!vim) {
-      modeRef.current = 'insert'
-      return
-    }
+    if (!vim) return
     setupVim()
     const copier = copyOnCtrlC(editor)
     const adapter = initVimMode(editor, vimNode.current)
     vimRef.current = adapter
-    modeRef.current = 'normal'
-    const onMode = (ev: { mode: string; subMode?: string }) => {
-      modeRef.current = modeOf(ev)
-      const st = S.get().status[tab.id]
-      if (st) S.setPaneStatus(tab.id, { ...st, mode: modeRef.current })
-    }
-    adapter.on('vim-mode-change', onMode)
-    const st = S.get().status[tab.id]
-    if (st) S.setPaneStatus(tab.id, { ...st, mode: 'normal' })
     return () => {
       copier.dispose()
       adapter.dispose()
       if (vimRef.current === adapter) vimRef.current = null
-      modeRef.current = 'insert'
     }
-  }, [vim, loaded, tab.id])
+  }, [vim, loaded])
 
   useEffect(() => {
     editorRef.current?.updateOptions({ fontSize, fontFamily, lineNumbers: lineNumbers ? 'on' : 'off', wordWrap: wordWrap ? 'on' : 'off' })

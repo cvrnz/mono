@@ -86,15 +86,6 @@ export default function Welcome({ id, active }: { id: string; active: boolean })
   useEffect(() => {
     if (active) requestAnimationFrame(() => box.current?.focus())
   }, [active])
-  useEffect(() => {
-    S.setPaneStatus(id, { mode: 'normal', items: [] })
-    return () =>
-      S.set((s) => {
-        const status = { ...s.status }
-        delete status[id]
-        return { status }
-      })
-  }, [id])
 
   const another = () => {
     setArt(area > 0 ? pick(maxWidth, area, art?.kind) : null)

@@ -350,43 +350,6 @@ button:disabled,
   --shift: calc(var(--side-width, 0px) / 2);
 }
 
-.statusbar {
-  display: flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 var(--edge);
-  margin-bottom: 6px;
-  flex: none;
-  color: var(--dim);
-  font-size: var(--small);
-  white-space: pre;
-  overflow: hidden;
-}
-.statusbar .left {
-  flex: none;
-}
-.statusbar .mode {
-  padding: 0 8px;
-  border-radius: var(--r-sm);
-  background: var(--raised);
-  color: var(--fg);
-  line-height: 20px;
-}
-.statusbar .right {
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.statusbar .error {
-  color: var(--red);
-}
-.statusbar .warn {
-  color: var(--yellow);
-}
-.statusbar .lost {
-  color: var(--red);
-}
-
 .floating-backdrop {
   position: fixed;
   inset: 0;
@@ -2142,8 +2105,7 @@ kbd:last-of-type {
 :root[data-glass] .project.active,
 :root[data-glass] .chat-user,
 :root[data-glass] .chat-box textarea:not(:focus),
-:root[data-glass] kbd,
-:root[data-glass] .statusbar .mode {
+:root[data-glass] kbd {
   box-shadow: var(--glass-edge);
 }
 :root[data-glass] .floating,

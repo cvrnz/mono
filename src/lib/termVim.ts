@@ -7,7 +7,6 @@ type Pos = { row: number; col: number }
 
 type Hooks = {
   send(data: string): void
-  changed(mode: TermMode): void
   prompt(back: boolean): void
 }
 
@@ -111,7 +110,6 @@ export class TermVim {
 
   private setMode(m: TermMode) {
     this.mode = m
-    this.hooks.changed(m)
   }
 
   private normalKey(e: KeyboardEvent) {

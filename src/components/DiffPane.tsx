@@ -91,18 +91,6 @@ export default function DiffPane({ tab, active }: { tab: S.DiffTab; active: bool
     }
   }, [active, agent, repo, change])
 
-  useEffect(() => {
-    if (active) S.setPaneStatus(tab.id, { mode: 'normal', items: [change.old ? `${change.old} → ${change.path}` : change.path] })
-  }, [active, tab.id, change])
-  useEffect(
-    () => () =>
-      S.set((s) => {
-        const status = { ...s.status }
-        delete status[tab.id]
-        return { status }
-      }),
-    [tab.id],
-  )
 
   return (
     <div className="scm-diff diff-pane">

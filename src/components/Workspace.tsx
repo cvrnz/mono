@@ -238,44 +238,6 @@ function TabBar() {
   )
 }
 
-const modeNames: Record<string, string> = {
-  normal: 'Normal',
-  insert: 'Insert',
-  visual: 'Visual',
-  'visual-line': 'Visual line',
-  'visual-block': 'Visual block',
-  replace: 'Replace',
-  terminal: 'Terminal',
-}
-
-function StatusBar() {
-  const tab = S.useStore((s) => s.tabs.find((t) => t.id === s.active))
-  const status = S.useStore((s) => (tab ? s.status[S.focusedPane(tab)] : undefined))
-  const conn = S.useStore((s) => s.conn)
-  const raw = status?.mode ?? 'normal'
-  const mode = modeNames[raw] ?? raw[0].toUpperCase() + raw.slice(1)
-  const parts: ReactNode[] = []
-  if (status?.errors) parts.push(<span className="error">✖ {status.errors}</span>)
-  if (status?.warnings) parts.push(<span className="warn">▲ {status.warnings}</span>)
-  for (const item of status?.items ?? []) if (item) parts.push(item)
-  return (
-    <div className="statusbar">
-      <span className="left">
-        <span className="mode">{mode}</span>
-        {conn.state === 'lost' && <span className="lost">{'    '}Disconnected</span>}
-      </span>
-      <span className="right">
-        {parts.map((p, i) => (
-          <span key={i}>
-            {i > 0 && '    '}
-            {p}
-          </span>
-        ))}
-      </span>
-    </div>
-  )
-}
-
 function LostBanner() {
   const conn = S.useStore((s) => s.conn)
   if (conn.state !== 'lost') return null
@@ -463,7 +425,6 @@ export default function Workspace() {
         <Panes />
       </div>
       {connected && <HintsBar />}
-      {connected && <StatusBar />}
       <LostBanner />
       {connected && palette && <CommandPalette mode={palette.mode} initial={palette.text ?? ''} />}
     </div>

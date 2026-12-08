@@ -168,8 +168,6 @@ export type Connection =
   | { state: 'connected'; hello: Hello; target: Target }
   | { state: 'lost'; hello: Hello; target: Target; error: string; reconnecting?: boolean }
 
-export type PaneStatus = { mode?: string; items: string[]; errors?: number; warnings?: number }
-
 export type Project = {
   id: string
   conn: Connection
@@ -194,7 +192,6 @@ export type State = {
   tabs: Tab[]
   active: string | null
   palette: null | { mode: 'commands' | 'themes' | 'icons' | 'fonts' | 'uiFonts' | 'keys'; text?: string }
-  status: Record<string, PaneStatus>
   previewTheme: string | null
   previewIcons: string | null
   /** What each terminal pane is running, by pane id. */
@@ -219,7 +216,6 @@ let state: State = {
   tabs: [],
   active: null,
   palette: null,
-  status: {},
   previewTheme: null,
   previewIcons: null,
   procs: {},
@@ -270,10 +266,6 @@ export function setHints(id: string, items: string[] | null) {
   })
 }
 
-export function setPaneStatus(id: string, status: PaneStatus) {
-  set((s) => ({ status: { ...s.status, [id]: status } }))
-}
-
 export function updateTab(id: string, patch: Partial<Tab>) {
   const pid = projectOfTab(id) ?? state.project
   setProject(pid, (p) => ({ tabs: p.tabs.map((t) => (t.id === id ? ({ ...t, ...patch } as Tab) : t)) }))
@@ -317,7 +309,7 @@ export function removeProject(id: string) {
   if (i < 0) return
   if (state.projects.length === 1) {
     const p = blankProject(newId('w'))
-    set({ projects: [p], project: p.id, ...fieldsOf(p), palette: null, status: {} })
+    set({ projects: [p], project: p.id, ...fieldsOf(p), palette: null })
     return
   }
   if (id === state.project) switchProject(state.projects[i === 0 ? 1 : i - 1].id)

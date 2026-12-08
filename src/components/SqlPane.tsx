@@ -17,11 +17,6 @@ type Props = { tab: S.SqlTab; active: boolean }
 const none: S.SqlConnection[] = []
 const rowCount = (n: number) => `${n.toLocaleString()} row${n === 1 ? '' : 's'}`
 
-function modeOf(ev: { mode: string; subMode?: string }) {
-  if (ev.mode === 'visual') return ev.subMode === 'linewise' ? 'visual-line' : ev.subMode === 'blockwise' ? 'visual-block' : 'visual'
-  return ev.mode
-}
-
 export default function SqlPane({ tab, active }: Props) {
   const [id] = useState(sql.newSqlId)
   const saved = S.useStore((s) => s.settings.sqlConnections) ?? none
@@ -45,34 +40,14 @@ export default function SqlPane({ tab, active }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const vimNode = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
-  const modeRef = useRef('normal')
   const infoRef = useRef(info)
   const runningRef = useRef(running)
   const runRef = useRef<(text?: string, offset?: number) => void>(() => {})
-  const outcomeRef = useRef(outcome)
-  const shownRef = useRef(shown)
   useEffect(() => {
     infoRef.current = info
     runningRef.current = running
-    outcomeRef.current = outcome
-    shownRef.current = shown
   })
   const [initialText] = useState(tab.text ?? '')
-
-  const status = useCallback(() => {
-    const items: string[] = []
-    const i = infoRef.current
-    if (i) items.push(`${sql.engineNames[i.engine]}${i.database ? ' · ' + i.database : ''}`)
-    else items.push('Not connected')
-    const o = outcomeRef.current
-    if (o) {
-      const set = o.results[shownRef.current]
-      if (set?.columns.length) items.push(rowCount(set.rows.length) + (set.truncated ? ' (more not shown)' : ''))
-      items.push(`${o.ms.toLocaleString()} ms`)
-    }
-    S.setPaneStatus(tab.id, { mode: S.get().settings.vim ? modeRef.current : 'insert', items })
-  }, [tab.id])
-  useEffect(status, [status, info, outcome, shown])
 
   useEffect(() => {
     const editor = monaco.editor.create(host.current!, {
@@ -113,7 +88,6 @@ export default function SqlPane({ tab, active }: Props) {
         timer = window.setTimeout(() => S.updateTab(tab.id, { text: model.getValue() }), 400)
         monaco.editor.setModelMarkers(model, 'sql', [])
       }),
-      editor.onDidFocusEditorText(status),
     ]
     editor.addAction({
       id: 'mono.sql.run',
@@ -132,37 +106,21 @@ export default function SqlPane({ tab, active }: Props) {
       editor.dispose()
       model.dispose()
       editorRef.current = null
-      S.set((s) => {
-        const st = { ...s.status }
-        delete st[tab.id]
-        return { status: st }
-      })
     }
-  }, [tab.id, initialText, status])
+  }, [tab.id, initialText])
 
   useEffect(() => {
     const editor = editorRef.current
     if (!editor || !loaded) return
-    if (!vim) {
-      modeRef.current = 'insert'
-      status()
-      return
-    }
+    if (!vim) return
     setupVim()
     const copier = copyOnCtrlC(editor)
     const adapter: VimAdapterInstance = initVimMode(editor, vimNode.current)
-    modeRef.current = 'normal'
-    adapter.on('vim-mode-change', (ev: { mode: string; subMode?: string }) => {
-      modeRef.current = modeOf(ev)
-      status()
-    })
-    status()
     return () => {
       copier.dispose()
       adapter.dispose()
-      modeRef.current = 'insert'
     }
-  }, [vim, loaded, status])
+  }, [vim, loaded])
 
   useEffect(() => {
     editorRef.current?.updateOptions({ fontSize, fontFamily, lineNumbers: lineNumbers ? 'on' : 'off' })

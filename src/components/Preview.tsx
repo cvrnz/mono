@@ -83,7 +83,7 @@ function MarkdownPreview({ text, path }: { text: string; path: string }) {
 function SvgPreview({ id, text }: { id: string; text: string }) {
   const blob = useMemo(() => new Blob([text], { type: 'image/svg+xml' }), [text])
   const url = useBlobUrl(blob)
-  return url ? <ImageView id={`${id}:svg`} active={false} url={url} status={false} vector /> : null
+  return url ? <ImageView id={`${id}:svg`} active={false} url={url} vector /> : null
 }
 
 /** A file's rendered form, shown beside its text. */

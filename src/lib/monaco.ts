@@ -85,39 +85,6 @@ function guessLanguage(path: string | null, firstLine?: string): string {
   return 'plaintext'
 }
 
-const names: Record<string, string> = {
-  plaintext: 'Plain Text',
-  shell: 'Shell Script',
-  json: 'JSON',
-  yaml: 'YAML',
-  html: 'HTML',
-  css: 'CSS',
-  scss: 'SCSS',
-  sql: 'SQL',
-  xml: 'XML',
-  javascript: 'JavaScript',
-  typescript: 'TypeScript',
-  cpp: 'C++',
-  csharp: 'C#',
-  php: 'PHP',
-  ini: 'Properties',
-  hcl: 'HCL',
-  dockerfile: 'Dockerfile',
-  markdown: 'Markdown',
-  go: 'Go',
-  python: 'Python',
-  java: 'Java',
-  rust: 'Rust',
-}
-
-export function languageName(id: string, path?: string | null): string {
-  if (path && /\.tsx$/.test(path)) return 'TypeScript React'
-  if (path && /\.jsx$/.test(path)) return 'JavaScript React'
-  if (names[id]) return names[id]
-  const lang = monaco.languages.getLanguages().find((l) => l.id === id)
-  return lang?.aliases?.[0] ?? id.charAt(0).toUpperCase() + id.slice(1)
-}
-
 monaco.editor.onDidCreateEditor((editor) => {
   editor.onDidScrollChange((e) => {
     if (e.scrollTopChanged || e.scrollLeftChanged) markScrolling(editor.getDomNode()?.querySelector('.editor-scrollable'))
